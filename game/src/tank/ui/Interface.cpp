@@ -79,12 +79,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		g_env.envInputs.bRButtonState = false;
 		g_env.envInputs.bMButtonState = false;
 
-		return 0;
+		return DefWindowProc(hWnd, message, wParam, lParam); // restores the keyboard focus
 	} break;
 
 	case WM_SIZE:
-	case WM_MOVE:
-		if( g_render )
+		if( g_render && SIZE_MINIMIZED != wParam ) // a minimized window has a 0x0 client area
 		{
 			g_render->OnResizeWnd();
 			if( g_texman )

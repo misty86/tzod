@@ -24,6 +24,9 @@ public:
 	virtual void Idle() = 0;
 	virtual void Post() = 0;
 
+	// milliseconds to wait before the next Idle() call; 0 runs it right away
+	virtual DWORD GetIdleTimeout() { return 0; }
+
 private:
 	std::vector<HANDLE> _handles;
 	std::vector<Delegate<void()> > _callbacks;

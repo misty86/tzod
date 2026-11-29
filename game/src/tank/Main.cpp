@@ -45,9 +45,11 @@ public:
 	virtual bool Pre();
 	virtual void Idle();
 	virtual void Post();
+	virtual DWORD GetIdleTimeout();
 
 private:
 	Timer timer;
+	DWORD _frameStart;
 	SafePtr<InputManager> _inputMgr;
 
 //	SafePtr<FileSystem>   _fs;
@@ -121,14 +123,13 @@ static void RenderFrame(bool thumbnail)
 		g_level->Render();
 	}
 
-	g_render->End(); // display new frame
-
-
-	// check if print screen key is pressed
+	// check if print screen key is pressed; read the frame before SwapBuffers makes the back buffer undefined
 	static char _oldRQ = 0;
 	if( g_env.envInputs.IsKeyPressed(DIK_SYSRQ) && !_oldRQ )
 		OnPrintScreen();
 	_oldRQ = g_env.envInputs.IsKeyPressed(DIK_SYSRQ);
+
+	g_render->End(); // display new frame
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -279,6 +280,7 @@ int APIENTRY WinMain( HINSTANCE, // hInstance
 
 ///////////////////////////////////////////////////////////////////////////////
 ZodApp::ZodApp()
+  : _frameStart(0)
 {
 	assert(!g_app);
 	g_app = this;
@@ -526,8 +528,22 @@ bool ZodApp::Pre()
 	return true;
 }
 
+DWORD ZodApp::GetIdleTimeout()
+{
+	// a minimized window is not rendered, but the game (and the network game in particular)
+	// still has to run, so keep stepping it 50 times per second
+	DWORD period = 0;
+	if( IsIconic(g_env.hMainWnd) )
+		period = 20;
+	else if( g_conf.r_maxfps.GetInt() > 0 )
+		period = 1000 / std::min(1000, g_conf.r_maxfps.GetInt());
+	DWORD elapsed = timeGetTime() - _frameStart;
+	return elapsed < period ? period - elapsed : 0;
+}
+
 void ZodApp::Idle()
 {
+	_frameStart = timeGetTime();
 	_inputMgr->InquireInputDevices();
 	if( g_cmdline.autoDrive )
 		g_env.envInputs._keys[DIK_W] = true;
@@ -536,7 +552,8 @@ void ZodApp::Idle()
 	if( g_cmdline.delay > 0 && (g_cmdline.delay -= dt) <= 0 )
 		static_cast<UI::Desktop*>(g_gui->GetDesktop())->ApplyCmdLine();
 	TimeStep(dt);
-	RenderFrame(false);
+	if( !IsIconic(g_env.hMainWnd) )
+		RenderFrame(false);
 
 	if( g_music )
 	{

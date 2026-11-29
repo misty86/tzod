@@ -3,6 +3,7 @@
 #include "stdafx.h"
 #include "RenderOpenGL.h"
 #include "core/debug.h"
+#include "config/Config.h"
 
 #include <gl/gl.h>
 
@@ -117,6 +118,8 @@ RenderOpenGL::RenderOpenGL()
 	_hDC    = NULL;
 	_curtex = -1;
 	_vaSize = _iaSize = 0;
+	_ambient = 1;
+	_mode = RM_INTERFACE;
 
 	ZeroMemory(_IndexArray, sizeof(GLushort) * INDEX_ARRAY_SIZE);
 	ZeroMemory(_VertexArray, sizeof(MyVertex) * VERTEX_ARRAY_SIZE);
@@ -295,7 +298,7 @@ bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 	typedef BOOL (APIENTRY * wglSwapIntervalEXT_Func)(int);
 	wglSwapIntervalEXT_Func wglSwapIntervalEXT =
 		wglSwapIntervalEXT_Func(wglGetProcAddress("wglSwapIntervalEXT"));
-	if(wglSwapIntervalEXT) wglSwapIntervalEXT(0); // 1 - чтобы включить
+	if(wglSwapIntervalEXT) wglSwapIntervalEXT(g_conf.r_vsync.Get() ? 1 : 0);
 
 	SetViewport(NULL);
 
@@ -444,6 +447,8 @@ bool RenderOpenGL::TexCreate(DEV_TEXTURE &tex, Image *img)
 {
 	glGenTextures(1, &tex.index);
 	glBindTexture(GL_TEXTURE_2D, tex.index);
+	Flush();      // queued quads refer to the previously bound texture
+	_curtex = -1; // the binding has changed behind DrawQuad's back
 
 	glTexImage2D(
 		GL_TEXTURE_2D,                      // target
@@ -468,7 +473,9 @@ bool RenderOpenGL::TexCreate(DEV_TEXTURE &tex, Image *img)
 void RenderOpenGL::TexFree(DEV_TEXTURE tex)
 {
 	assert(glIsTexture(tex.index));
+	Flush();
 	glDeleteTextures(1, &tex.index);
+	_curtex = -1; // the name may be reused by the next glGenTextures
 }
 
 void RenderOpenGL::Flush()
@@ -604,6 +611,7 @@ bool RenderOpenGL::TakeScreenshot(TCHAR *fileName)
 		return false;
 	}
 
+	glPixelStorei(GL_PACK_ALIGNMENT, 1); // rows are tightly packed in ai->data
 	glReadPixels(0, 0, ai->h.width, ai->h.height, GL_BGR_EXT, GL_UNSIGNED_BYTE, ai->data);
 
 	DWORD id;

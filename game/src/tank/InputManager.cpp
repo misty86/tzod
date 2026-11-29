@@ -53,6 +53,9 @@ HRESULT InputManager::InquireInputDevices()
 	char data[256];
 	if( FAILED(hr = _keyboard->GetDeviceState(sizeof(data), data)) )
 	{
+		// the window lost the focus: release all keys, otherwise a held key stays pressed
+		// (the network game keeps running in the background)
+		ZeroMemory(g_env.envInputs._keys, sizeof(g_env.envInputs._keys));
 		hr = _keyboard->Acquire();
 		while( DIERR_INPUTLOST == hr )
 		{

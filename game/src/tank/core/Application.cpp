@@ -2,6 +2,7 @@
 
 #include "stdafx.h"
 #include "Application.h"
+#include "debug.h"
 
 #include "network/init.h"
 
@@ -24,36 +25,53 @@ void AppBase::InitNetwork()
 
 int AppBase::Run()
 {
+	timeBeginPeriod(1); // precise Sleep/timeouts for the frame limiter
 	if( Pre() )
 	{
 		for(;;)
 		{
 			MSG msg;
-			while( PeekMessage(&msg, NULL, 0, 0, TRUE) )
+			while( PeekMessage(&msg, NULL, 0, 0, PM_REMOVE) )
 			{
 				if( WM_QUIT == msg.message )
 				{
 					Post();
+					timeEndPeriod(1);
 					return msg.wParam;
 				}
 				TranslateMessage(&msg);
 				DispatchMessage(&msg);
 			}
-			while( _handles.size() )
+
+			// a bounded number of rounds so that a flood of network events cannot starve the frame
+			for( int round = 0; round < 64 && !_handles.empty(); ++round )
 			{
 				DWORD result = WaitForMultipleObjects(_handles.size(), &_handles[0], FALSE, 0);
-				if( WAIT_TIMEOUT == result )
-					break; // no objects in signaled state
-				assert(result < WAIT_OBJECT_0 + _handles.size());
+				if( result >= WAIT_OBJECT_0 + _handles.size() )
+				{
+					if( WAIT_FAILED == result )
+						TRACE("WaitForMultipleObjects failed: %u", GetLastError());
+					break; // timeout, failure or abandoned mutex
+				}
 
 				// process signaled object
 				INVOKE(_callbacks[result - WAIT_OBJECT_0]) ();
 			}
-			Idle();
+
+			if( DWORD timeout = GetIdleTimeout() )
+			{
+				// sleep until the next frame is due, waking up for window messages and network events
+				MsgWaitForMultipleObjects(_handles.size(), _handles.empty() ? NULL : &_handles[0],
+					FALSE, timeout, QS_ALLINPUT);
+			}
+			else
+			{
+				Idle();
+			}
 		}
-		assert(false);
 	}
 	Post();
+	timeEndPeriod(1);
 	return -1;
 }
 

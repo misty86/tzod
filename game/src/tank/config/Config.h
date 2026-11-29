@@ -58,6 +58,8 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 	VAR_BOOL( r_fullscreen,    true )
 	VAR_BOOL( r_askformode,    true )
 	VAR_INT(  r_screenshot,       1 )
+	VAR_BOOL( r_vsync,         true )  HELPSTRING("wait for the monitor refresh; takes effect after restart")
+	VAR_INT(  r_maxfps,         240 )  HELPSTRING("frame rate limit, 0 - unlimited")
 
 	// server settings
 	VAR_STR(    sv_name,   "ZOD server" )
