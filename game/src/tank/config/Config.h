@@ -98,6 +98,8 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 	VAR_BOOL(  g_shownames,         true )
 	VAR_BOOL(  g_showdamage,       false )
 	VAR_BOOL(  g_particles,         true )
+	VAR_BOOL(  g_lightshadows,      true )  HELPSTRING("night mode: walls cast shadows")
+	VAR_FLOAT( g_lightblur,            4 )  HELPSTRING("night mode: softness of the shadow edges in pixels, 0 - sharp")
 	VAR_BOOL(  g_rotcamera,        false )
 	VAR_FLOAT( g_rotcamera_a,      10.0f )
 	VAR_FLOAT( g_rotcamera_s,      10.0f )

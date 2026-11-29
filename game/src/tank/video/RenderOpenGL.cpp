@@ -105,6 +105,19 @@ private:
 	virtual MyVertex* DrawFan(size_t nEdges);
 
 	virtual void DrawLines(const MyLine *lines, size_t count);
+
+	virtual void ShadowsBegin();
+	virtual void ShadowsUnmark();
+	virtual void ShadowsEnd();
+	virtual void ShadowsOff();
+	virtual void BlurLight(float step);
+
+private:
+	bool _hasStencil;
+	int  _shadowId;
+	GLuint _blurTex;
+	int  _blurTexWidth;
+	int  _blurTexHeight;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -120,6 +133,11 @@ RenderOpenGL::RenderOpenGL()
 	_vaSize = _iaSize = 0;
 	_ambient = 1;
 	_mode = RM_INTERFACE;
+	_hasStencil = false;
+	_shadowId = 0;
+	_blurTex = 0;
+	_blurTexWidth = 0;
+	_blurTexHeight = 0;
 
 	ZeroMemory(_IndexArray, sizeof(GLushort) * INDEX_ARRAY_SIZE);
 	ZeroMemory(_VertexArray, sizeof(MyVertex) * VERTEX_ARRAY_SIZE);
@@ -260,6 +278,7 @@ bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 
 
 		pfd.iLayerType = PFD_MAIN_PLANE;
+		pfd.cStencilBits = 8; // night mode shadows
 
 		int nPixelFormat = ChoosePixelFormat(_hDC, &pfd);
 		if( 0 == nPixelFormat )
@@ -267,6 +286,11 @@ bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 
 		if( !SetPixelFormat(_hDC, nPixelFormat, &pfd) )
 			throw std::runtime_error("SetPixelFormat Failed");
+
+		PIXELFORMATDESCRIPTOR actual = { sizeof(PIXELFORMATDESCRIPTOR) };
+		DescribePixelFormat(_hDC, nPixelFormat, sizeof(actual), &actual);
+		_hasStencil = actual.cStencilBits > 0;
+		TRACE(" stencil buffer: %d bits%s", actual.cStencilBits, _hasStencil ? "" : " (no shadows at night)");
 
 		if( !(_hRC = wglCreateContext(_hDC)) )
 			throw std::runtime_error("wglCreateContext Failed");
@@ -399,7 +423,132 @@ void RenderOpenGL::Begin()
 {
 	glClearColor(0, 0, 0, _ambient);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	glClear(GL_COLOR_BUFFER_BIT);
+	glClearStencil(0);
+	glClear(GL_COLOR_BUFFER_BIT | (_hasStencil ? GL_STENCIL_BUFFER_BIT : 0));
+	_shadowId = 0;
+}
+
+void RenderOpenGL::ShadowsBegin()
+{
+	if( !_hasStencil )
+		return;
+	Flush();
+	if( ++_shadowId > 255 )
+	{
+		// every light marks its shadow with its own value, so the buffer is cleared once per 255 lights
+		glClear(GL_STENCIL_BUFFER_BIT);
+		_shadowId = 1;
+	}
+	glEnable(GL_STENCIL_TEST);
+	glStencilFunc(GL_ALWAYS, _shadowId, 0xff);
+	glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+	glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+}
+
+void RenderOpenGL::ShadowsUnmark()
+{
+	if( !_hasStencil )
+		return;
+	Flush();
+	glStencilFunc(GL_ALWAYS, 0, 0xff); // still GL_REPLACE: writes 0
+}
+
+void RenderOpenGL::ShadowsEnd()
+{
+	if( !_hasStencil )
+		return;
+	Flush();
+	glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE); // as in RM_LIGHT
+	glStencilFunc(GL_NOTEQUAL, _shadowId, 0xff);
+	glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+}
+
+void RenderOpenGL::ShadowsOff()
+{
+	if( !_hasStencil )
+		return;
+	Flush();
+	glDisable(GL_STENCIL_TEST);
+}
+
+void RenderOpenGL::BlurLight(float step)
+{
+	Flush();
+
+	int w = GetViewportWidth();
+	int h = GetViewportHeight();
+	if( w <= 0 || h <= 0 || step <= 0 )
+		return;
+	int x0 = _rtViewport.left;
+	int y0 = _sizeWindow.cy - _rtViewport.bottom;
+
+	// a power of two texture that holds the viewport (OpenGL 1.1)
+	int tw = 1, th = 1;
+	while( tw < w ) tw <<= 1;
+	while( th < h ) th <<= 1;
+	if( !_blurTex || tw != _blurTexWidth || th != _blurTexHeight )
+	{
+		if( _blurTex )
+			glDeleteTextures(1, &_blurTex);
+		glGenTextures(1, &_blurTex);
+		glBindTexture(GL_TEXTURE_2D, _blurTex);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, tw, th, 0, GL_ALPHA, GL_UNSIGNED_BYTE, NULL);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+		_blurTexWidth = tw;
+		_blurTexHeight = th;
+	}
+	glBindTexture(GL_TEXTURE_2D, _blurTex);
+	_curtex = -1;
+
+	// pixel coordinates of the viewport, y up like the copied image
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	glOrtho(0, w, 0, h, -1, 1);
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+
+	glEnable(GL_TEXTURE_2D);
+	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+
+	// separable blur: a horizontal and a vertical pass of 5 taps; the centre tap replaces the
+	// alpha, the others are added with their weights (the weight is the vertex alpha)
+	static const float offsets[5] = { 0, -1, 1, -2, 2 };
+	static const float weights[5] = { 0.36f, 0.2f, 0.2f, 0.12f, 0.12f };
+	float u1 = (float) w / tw;
+	float v1 = (float) h / th;
+	for( int pass = 0; pass < 2; ++pass )
+	{
+		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x0, y0, w, h);
+		for( int i = 0; i < 5; ++i )
+		{
+			if( 0 == i )
+				glBlendFunc(GL_ONE, GL_ZERO);
+			else if( 1 == i )
+				glBlendFunc(GL_ONE, GL_ONE);
+			float dx = pass ? 0 : offsets[i] * step;
+			float dy = pass ? offsets[i] * step : 0;
+			glColor4f(1, 1, 1, weights[i]);
+			glBegin(GL_QUADS);
+			glTexCoord2f(0, 0);   glVertex2f(dx,     dy);
+			glTexCoord2f(u1, 0);  glVertex2f(dx + w, dy);
+			glTexCoord2f(u1, v1); glVertex2f(dx + w, dy + h);
+			glTexCoord2f(0, v1);  glVertex2f(dx,     dy + h);
+			glEnd();
+		}
+	}
+
+	glPopMatrix();
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glMatrixMode(GL_MODELVIEW);
+
+	glDisable(GL_TEXTURE_2D);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE); // RM_LIGHT
 }
 
 void RenderOpenGL::End()

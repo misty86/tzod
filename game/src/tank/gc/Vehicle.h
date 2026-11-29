@@ -193,6 +193,11 @@ protected:
 	void UpdateLight();
 
 	void OnDamageParent(GC_Object *sender, void *param);
+
+public:
+	// for vehicles without prediction (bots, remote players): follow the real vehicle, lights included
+	void SyncWithParent();
+protected:
 	void OnDamLabelDisappear(GC_Object *sender, void *param);
 };
 

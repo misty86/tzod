@@ -36,10 +36,16 @@ private:
 	vec2d  _lightDirection;
 
 	SafePtr<GC_2dSprite> _lampSprite;
+	vec2d  _traceOrigin;    // shadows are traced from here: the vehicle centre for headlights,
+	bool   _hasTraceOrigin; // which sit at the front bumper and may touch a wall
+	bool   _lineOfSight;    // shown only to players who can see _traceOrigin (other tanks' lights)
 
-	static const int SINTABLE_SIZE = 32;
-	static const int SINTABLE_MASK = 0x1f;
+	static const int SINTABLE_SIZE = 64;
+	static const int SINTABLE_MASK = 0x3f;
 	static float _sintable[SINTABLE_SIZE];
+
+	// night mode: marks the shadows of the walls in the stencil buffer; false if there are none
+	bool DrawShadows() const;
 
 public:
 	GC_Light(enumLightType type);
@@ -100,6 +106,11 @@ public:
 			return _radius;
 	}
 
+
+	void SetTraceOrigin(const vec2d &origin) { _traceOrigin = origin; _hasTraceOrigin = true; }
+	const vec2d& GetTraceOrigin() const { return _hasTraceOrigin ? _traceOrigin : GetPos(); }
+	void SetLineOfSight(bool los) { _lineOfSight = los; }
+	bool NeedsLineOfSight() const { return _lineOfSight; }
 
 	void  SetTimeout(float t);
 	float GetTimeout() const { return _timeout; }

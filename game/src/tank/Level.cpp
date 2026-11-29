@@ -1489,6 +1489,28 @@ void Level::RunCmdQueue(float dt)
 	lua_pop(L, 2); // pop results of lua_getglobal and lua_getupvalue
 }
 
+// where the player of this camera looks from: his vehicle, or the camera centre while he is dead
+static vec2d GetViewerPos(const GC_Camera *camera, const FRECT &world)
+{
+	GC_Player *player = GetRawPtr(camera->GetPlayer());
+	if( player && !player->IsKilled() && player->GetVehicle() )
+		return player->GetVehicle()->GetVisual()->GetPos();
+	return vec2d((world.left + world.right) / 2, (world.top + world.bottom) / 2);
+}
+
+bool Level::IsVisibleFrom(const std::vector<vec2d> &viewers, const vec2d &target) const
+{
+	for( size_t i = 0; i < viewers.size(); ++i )
+	{
+		vec2d d = target - viewers[i];
+		if( d.sqr() < 1 )
+			return true; // his own vehicle
+		if( !TraceNearest(const_cast<Grid<ObjectList>&>(grid_walls), NULL, viewers[i], d, NULL, NULL) )
+			return true;
+	}
+	return false;
+}
+
 void Level::Render() const
 {
 	g_render->SetAmbient(g_conf.sv_nightmode.Get() ? (GetEditorMode() ? 0.5f : 0) : 1);
@@ -1504,7 +1526,7 @@ void Level::Render() const
 		world.right = world.left + (float) g_render->GetWidth() / _defaultCamera.GetZoom();
 		world.bottom = world.top + (float) g_render->GetHeight() / _defaultCamera.GetZoom();
 
-		RenderInternal(world);
+		RenderInternal(world, NULL); // editor and intro: everything is visible
 	}
 	else
 	{
@@ -1535,7 +1557,18 @@ void Level::Render() const
 				singleCamera->GetZoom(),
 				g_conf.g_rotcamera.Get() ? singleCamera->GetAngle() : 0);
 
-			RenderInternal(world);
+			// one picture for all local players: a light is shown if any of them can see it
+			std::vector<vec2d> viewers;
+			FOREACH( GetList(LIST_cameras), GC_Camera, pCamera )
+			{
+				if( !pCamera->IsKilled() )
+				{
+					FRECT cameraWorld;
+					pCamera->GetWorld(cameraWorld);
+					viewers.push_back(GetViewerPos(pCamera, cameraWorld));
+				}
+			}
+			RenderInternal(world, &viewers);
 		}
 		else
 		{
@@ -1554,7 +1587,8 @@ void Level::Render() const
 					pCamera->GetZoom(),
 					g_conf.g_rotcamera.Get() ? pCamera->GetAngle() : 0);
 
-				RenderInternal(world);
+				std::vector<vec2d> viewers(1, GetViewerPos(pCamera, world));
+				RenderInternal(world, &viewers);
 			}
 		}
 	}
@@ -1582,7 +1616,7 @@ void Level::Render() const
 	}
 }
 
-void Level::RenderInternal(const FRECT &world) const
+void Level::RenderInternal(const FRECT &world, const std::vector<vec2d> *viewers) const
 {
 	//
 	// draw lights to alpha channel
@@ -1605,9 +1639,16 @@ void Level::RenderInternal(const FRECT &world) const
 				pLight->GetPos().y + pLight->GetRenderRadius() > ymin &&
 				pLight->GetPos().y - pLight->GetRenderRadius() < ymax )
 			{
+				// another tank behind a wall stays dark: its headlights would give it away
+				if( viewers && pLight->NeedsLineOfSight() && !IsVisibleFrom(*viewers, pLight->GetTraceOrigin()) )
+					continue;
 				pLight->Shine();
 			}
 		}
+
+		// stencil shadows have hard edges; blurring the light map makes them gradual
+		if( g_conf.g_lightshadows.Get() && g_conf.g_lightblur.GetFloat() > 0 )
+			g_render->BlurLight(g_conf.g_lightblur.GetFloat());
 	}
 
 

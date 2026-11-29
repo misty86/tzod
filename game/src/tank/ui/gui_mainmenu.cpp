@@ -87,8 +87,8 @@ void MainMenuDlg::ApplyCmdLine()
 	{
 		string_t map;
 		map.swap(g_cmdline.hostMap);
-		if( StartHostedGame(map, g_conf.sv_fraglimit.GetInt(), g_conf.sv_timelimit.GetInt(),
-		                    g_conf.sv_fps.GetInt(), g_conf.sv_nightmode.Get(), SafePtr<LobbyClient>()) )
+		if( StartHostedGame(map, g_conf.cl_fraglimit.GetInt(), g_conf.cl_timelimit.GetInt(), // the settings of the "create server" dialog
+		                    g_conf.sv_fps.GetInt(), g_conf.cl_nightmode.Get(), SafePtr<LobbyClient>()) )
 		{
 			SetVisible(false);
 			(new ConnectDlg(GetParent(), "localhost"))->eventClose = std::bind(&MainMenuDlg::OnCloseChild, this, _1);

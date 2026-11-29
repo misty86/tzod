@@ -333,7 +333,9 @@ public:
                        vec2d &out_fake );  // out: fake target position
 
 
-	void RenderInternal(const FRECT &world) const;
+	// viewers: positions of the players looking at the picture (night mode line of sight), or NULL
+	void RenderInternal(const FRECT &world, const std::vector<vec2d> *viewers) const;
+	bool IsVisibleFrom(const std::vector<vec2d> &viewers, const vec2d &target) const;
 
 
 	class AbstractClient

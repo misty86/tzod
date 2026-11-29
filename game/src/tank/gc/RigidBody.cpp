@@ -476,6 +476,30 @@ GC_Wall::~GC_Wall()
 
 static const vec2d angles[4] = {vec2d(5*PI4), vec2d(7*PI4), vec2d(PI4), vec2d(3*PI4)};
 
+int GC_Wall::GetOutline(vec2d *vertices) const
+{
+	const vec2d &c = GetPos();
+	const vec2d &d = GetDirection();
+	float hl = GetHalfLength();
+	float hw = GetHalfWidth();
+	const float sx[4] = { 1, -1, -1,  1 };
+	const float sy[4] = { 1,  1, -1, -1 };
+
+	// a corner wall is the half of the square on the side of its diagonal (see CollideWithLine)
+	unsigned int corner = GetCorner();
+	vec2d diagonal = corner ? Vec2dAddDirection(angles[corner - 1], d) : vec2d(0, 0);
+
+	int n = 0;
+	for( int i = 0; i < 4; ++i )
+	{
+		float x = sx[i] * hl, y = sy[i] * hw;
+		vec2d v(c.x + x * d.x - y * d.y, c.y + x * d.y + y * d.x);
+		if( !corner || Vec2dDot(v - c, diagonal) > -0.01f * (hl + hw) )
+			vertices[n++] = v;
+	}
+	return n;
+}
+
 bool GC_Wall::CollideWithLine(const vec2d &lineCenter, const vec2d &lineDirection, vec2d &outEnterNormal, float &outEnter, float &outExit)
 {
 	assert(!_isnan(lineCenter.x) && _finite(lineCenter.x));

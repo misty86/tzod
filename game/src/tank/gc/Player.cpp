@@ -855,7 +855,7 @@ void GC_PlayerRemote::TimeStepFixed(float dt)
 	}
 	if( GetVehicle() )
 	{
-		GetVehicle()->GetVisual()->Sync(GetVehicle()); // FIXME
+		GetVehicle()->GetVisual()->SyncWithParent();
 	//	GetVehicle()->SetPredictedState(vs);
 	//	GetVehicle()->GetVisual()->TimeStepFixed(dt);
 	}

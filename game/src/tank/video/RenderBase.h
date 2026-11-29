@@ -112,6 +112,16 @@ interface IRender
 
 	virtual void DrawLines(const MyLine *lines, size_t count) = 0;
 
+	// Night mode shadows (RM_LIGHT only). DrawFan calls between ShadowsBegin and ShadowsEnd
+	// mark the shadow; the light drawn after ShadowsEnd skips the marked pixels.
+	virtual void ShadowsBegin() {}
+	virtual void ShadowsUnmark() {} // DrawFan calls between this and ShadowsEnd are lit after all
+	virtual void ShadowsEnd() {}
+	virtual void ShadowsOff() {}
+
+	// softens the light map of the current viewport (RM_LIGHT): sharp shadow edges become gradual
+	virtual void BlurLight(float step) {}
+
 };
 
 

@@ -158,6 +158,11 @@ private:
 	void SetStyle(int style); // 0-3
 	int GetStyle() const;
 
+public:
+	// the shape in world coordinates: 4 vertices, or 3 for a corner (triangular) wall
+	int GetOutline(vec2d *vertices) const;
+private:
+
 protected:
 	virtual const char *GetCornerTexture(int i);
 

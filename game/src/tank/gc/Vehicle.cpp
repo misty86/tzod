@@ -67,6 +67,11 @@ GC_VehicleVisualDummy::GC_VehicleVisualDummy(GC_Vehicle *parent)
 	_light1->SetAspect(0.4f);
 	_light2->SetAspect(0.4f);
 
+	// night mode: other players see these lights only with a line of sight to the vehicle
+	_light_ambient->SetLineOfSight(true);
+	_light1->SetLineOfSight(true);
+	_light2->SetLineOfSight(true);
+
 	// time step fixed is called by player
 	SetEvents(GC_FLAG_OBJECT_EVENTS_TS_FLOATING /*| GC_FLAG_OBJECT_EVENTS_TS_FIXED*/);
 
@@ -237,6 +242,21 @@ void GC_VehicleVisualDummy::UpdateLight()
 	_light2->SetActive(_parent->GetPredictedState()._bLight);
 	_light_ambient->MoveTo(GetPos());
 	_light_ambient->SetActive(_parent->GetPredictedState()._bLight);
+
+	// the headlights are in front of the bumper; shadows and visibility are checked from the centre
+	_light1->SetTraceOrigin(GetPos());
+	_light2->SetTraceOrigin(GetPos());
+	_light_ambient->SetTraceOrigin(GetPos());
+}
+
+void GC_VehicleVisualDummy::SyncWithParent()
+{
+	// Only the local player's vehicle is predicted (its dummy steps by itself and moves its lights).
+	// For bots and remote players the dummy was just synced, so their lights stayed where the
+	// vehicle had been created, shining in empty places of the map ("phantom headlights").
+	Sync(GetRawPtr(_parent));
+	_parent->SetPredictedState(_parent->_stateReal);
+	UpdateLight();
 }
 
 void GC_VehicleVisualDummy::OnDamageParent(GC_Object *sender, void *param)
@@ -367,6 +387,7 @@ GC_Vehicle::GC_Vehicle(float x, float y)
   , _memberOf(this)
 {
 	ZeroMemory(&_stateReal, sizeof(VehicleState));
+	ZeroMemory(&_statePredicted, sizeof(VehicleState)); // used to switch the lights before the first prediction
 
 	MoveTo(vec2d(x, y));
 

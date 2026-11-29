@@ -249,7 +249,7 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 	GetVehicle()->TimeStepFixed(dt);
 	if( GetVehicle() ) // vehicle might be killed in its time step
 	{
-		GetVehicle()->GetVisual()->Sync(GetVehicle()); // FIXME: cat tracks
+		GetVehicle()->GetVisual()->SyncWithParent(); // FIXME: cat tracks
 	}
 }
 

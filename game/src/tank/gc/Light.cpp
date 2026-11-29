@@ -5,6 +5,7 @@
 #include "light.h"
 
 #include "level.h"
+#include "RigidBody.h"
 #include "macros.h"
 
 #include "config/Config.h"
@@ -39,6 +40,9 @@ GC_Light::GC_Light(enumLightType type)
   , _type(type)
   , _lightDirection(1, 0)
   , _intensity(1)
+  , _traceOrigin(0, 0)
+  , _hasTraceOrigin(false)
+  , _lineOfSight(false)
 {
 	SetActive(true);
 	Update();
@@ -47,6 +51,9 @@ GC_Light::GC_Light(enumLightType type)
 GC_Light::GC_Light(FromFile)
   : GC_Actor(FromFile())
   , _memberOf(this)
+  , _traceOrigin(0, 0)
+  , _hasTraceOrigin(false)
+  , _lineOfSight(false)
 {
 }
 
@@ -66,6 +73,131 @@ void GC_Light::Serialize(SaveFile &f)
 	f.Serialize(_timeout);
 	f.Serialize(_type);
 	f.Serialize(_lampSprite);
+	f.Serialize(_traceOrigin);
+	f.Serialize(_hasTraceOrigin);
+	f.Serialize(_lineOfSight);
+}
+
+bool GC_Light::DrawShadows() const
+{
+	// Each wall edge that faces away from the light is extruded away from it; the union of these
+	// quads is the shadow. The wall blocks themselves stay lit, so the light touches their tops.
+	const vec2d &origin = GetTraceOrigin();
+	float reach = GetRenderRadius() + (GetPos() - origin).len();
+	float extrude = reach * 2 + 64;
+
+	FRECT rt = {
+		(origin.x - reach) / LOCATION_SIZE,
+		(origin.y - reach) / LOCATION_SIZE,
+		(origin.x + reach) / LOCATION_SIZE,
+		(origin.y + reach) / LOCATION_SIZE };
+	PtrList<ObjectList> receive;
+	g_level->grid_walls.OverlapRect(receive, rt);
+
+	// a wall can be in several cells of the grid
+	std::set<GC_Wall *> walls;
+	for( PtrList<ObjectList>::iterator it = receive.begin(); it != receive.end(); ++it )
+	{
+		for( ObjectList::iterator wit = (*it)->begin(); wit != (*it)->end(); ++wit )
+		{
+			GC_Wall *wall = static_cast<GC_Wall *>(*wit);
+			if( wall->IsKilled() )
+				continue;
+			float hl = wall->GetHalfLength();
+			float hw = wall->GetHalfWidth();
+			if( (wall->GetPos() - origin).sqr() > (reach + hl + hw) * (reach + hl + hw) )
+				continue;
+			// the light inside a wall (an explosion on its surface) would shadow everything
+			vec2d local = origin - wall->GetPos();
+			const vec2d &d = wall->GetDirection();
+			if( fabsf(Vec2dDot(local, d)) < hl && fabsf(local.x * d.y - local.y * d.x) < hw )
+				continue;
+			walls.insert(wall);
+		}
+	}
+
+	bool started = false;
+	for( std::set<GC_Wall *>::const_iterator wit = walls.begin(); wit != walls.end(); ++wit )
+	{
+		vec2d v[4];
+		int n = (*wit)->GetOutline(v); // corner walls are triangles
+		vec2d centroid(0, 0);
+		for( int i = 0; i < n; ++i )
+			centroid += v[i];
+		centroid /= (float) n;
+
+		for( int i = 0; i < n; ++i )
+		{
+			const vec2d &a = v[i];
+			const vec2d &b = v[(i + 1) % n];
+			vec2d mid = (a + b) * 0.5f;
+			if( Vec2dDot(mid - centroid, origin - mid) >= 0 )
+				continue; // this edge faces the light
+
+			if( !started )
+			{
+				g_render->ShadowsBegin();
+				started = true;
+			}
+
+			vec2d da = a - origin; da.Normalize();
+			vec2d db = b - origin; db.Normalize();
+			MyVertex *q = g_render->DrawFan(3);
+			q[0].x = a.x;                  q[0].y = a.y;
+			q[1].x = b.x;                  q[1].y = b.y;
+			q[2].x = b.x + db.x * extrude; q[2].y = b.y + db.y * extrude;
+			q[3].x = a.x + da.x * extrude; q[3].y = a.y + da.y * extrude;
+			for( int k = 0; k < 4; ++k )
+			{
+				q[k].color.dwColor = 0xffffffff;
+				q[k].u = q[k].v = 0;
+			}
+		}
+	}
+
+	if( !started )
+		return false;
+
+	// The shadows of neighbouring blocks fall across each other's tops, which cut the walls
+	// into dark triangles. A block the light reaches is lit as a whole; a block hidden behind
+	// other walls stays dark.
+	g_render->ShadowsUnmark();
+	for( std::set<GC_Wall *>::const_iterator wit = walls.begin(); wit != walls.end(); ++wit )
+	{
+		GC_Wall *wall = *wit;
+		vec2d v[4];
+		int n = wall->GetOutline(v);
+		vec2d centroid(0, 0);
+		for( int i = 0; i < n; ++i )
+			centroid += v[i];
+		centroid /= (float) n;
+
+		// lit if the light reaches any of the faces turned to it; a ray to the centre alone
+		// grazes the neighbouring blocks of a row and left every other block dark
+		bool lit = false;
+		for( int i = 0; i < n && !lit; ++i )
+		{
+			vec2d mid = (v[i] + v[(i + 1) % n]) * 0.5f;
+			if( Vec2dDot(mid - centroid, origin - mid) <= 0 )
+				continue; // faces away from the light
+			vec2d target = mid + (centroid - mid) * 0.1f; // just inside the face
+			lit = !g_level->TraceNearest(g_level->grid_walls, wall, origin, target - origin, NULL, NULL);
+		}
+		if( !lit )
+			continue;
+
+		MyVertex *q = g_render->DrawFan(n - 1);
+		for( int i = 0; i < n; ++i )
+		{
+			q[i].x = v[i].x;
+			q[i].y = v[i].y;
+			q[i].color.dwColor = 0xffffffff;
+			q[i].u = q[i].v = 0;
+		}
+	}
+
+	g_render->ShadowsEnd();
+	return true;
 }
 
 void GC_Light::MapExchange(MapFile &f)
@@ -76,6 +208,8 @@ void GC_Light::MapExchange(MapFile &f)
 void GC_Light::Shine() const
 {
 	if( !IsActive() ) return;
+
+	bool shadows = g_conf.g_lightshadows.Get() && LIGHT_DIRECT != _type && DrawShadows();
 //	_FpsCounter::Inst()->OneMoreLight();
 
 	MyVertex *v;
@@ -155,6 +289,9 @@ void GC_Light::Shine() const
 	default:
 		assert(false);
 	}
+
+	if( shadows )
+		g_render->ShadowsOff();
 }
 
 void GC_Light::Kill()
