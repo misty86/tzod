@@ -9,6 +9,7 @@
 #include "config/Language.h"
 
 #include "TankServer.h"
+#include "TankClient.h"
 #include "ServerFunctions.h"
 #include "ClientFunctions.h"
 
@@ -23,6 +24,8 @@ static const size_t MAX_CLIENTS     = 16;
 static const size_t MAX_NICK_LENGTH = 32;
 static const size_t MAX_NAME_LENGTH = 64;  // skin and class names
 static const size_t MAX_CHAT_LENGTH = 256;
+static const size_t SNAPSHOT_CHUNK  = 16384; // compressed it must stay below the 64K entity limit
+static const DWORD  RESYNC_TIMEOUT  = 20000; // ms
 
 // strings from the network: no control characters (they break the config file and the console), bounded length
 static std::string Sanitize(const std::string &src, size_t maxLength)
@@ -45,6 +48,13 @@ static void SanitizePlayerDesc(PlayerDesc &pd)
 		pd.nick = "player";
 }
 
+static std::string Format(const std::string &fmt, const std::string &arg)
+{
+	char buf[256];
+	_snprintf_s(buf, _TRUNCATE, fmt.c_str(), arg.c_str());
+	return buf;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 
 PeerServer::PeerServer(SOCKET s_)
@@ -53,9 +63,12 @@ PeerServer::PeerServer(SOCKET s_)
   , ready(false)
   , descValid(false)
   , dead(false)
+  , returning(false)
+  , resyncDone(false)
   , id(-1)
   , svlatency(0)
 {
+	memset(&ctrl, 0, sizeof(ctrl));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -64,8 +77,13 @@ TankServer::TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announc
   : _nextFreeId(0x1000)
   , _connectedCount(0)
   , _frameReadyCount(0)
+  , _frameWaitStart(0)
   , _gameStarted(false)
   , _shutDown(false)
+  , _resync(false)
+  , _resyncEpoch(0)
+  , _resyncStart(0)
+  , _returningId(0)
   , _gameInfo(info)
   , _announcer(announcer)
 {
@@ -143,13 +161,66 @@ void TankServer::ShutDown()
 	}
 }
 
+bool TankServer::IsHostClient(const PeerServer *peer) const
+{
+	// the host's own TankClient lives in this process; it is never kicked and makes the snapshots
+	return g_client && g_client->GetId() == peer->id;
+}
+
+const PlayerDescEx* TankServer::FindPlayerInfo(unsigned short id) const
+{
+	for( size_t i = 0; i < _players.size(); ++i )
+	{
+		if( CL_POST_PLAYERINFO == _players[i].first && _players[i].second.Value<PlayerDescEx>().id == id )
+			return &_players[i].second.Value<PlayerDescEx>();
+	}
+	return NULL;
+}
+
 void TankServer::Update()
 {
-	while( !_dead.empty() && !_shutDown )
+	if( _shutDown )
+		return;
+
+	while( !_dead.empty() )
 	{
 		SafePtr<PeerServer> who = _dead.front();
 		_dead.pop_front();
 		RemoveClient(who);
+	}
+
+	if( !_gameStarted )
+		return;
+
+	DWORD now = timeGetTime();
+	if( _resync )
+	{
+		// a peer that cannot load the snapshot must not stop the game forever
+		if( now - _resyncStart > RESYNC_TIMEOUT )
+		{
+			for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+			{
+				if( ((*it)->descValid || (*it)->returning) && !(*it)->resyncDone && !(*it)->dead && !IsHostClient(GetRawPtr(*it)) )
+					Kick(GetRawPtr(*it), "resync timeout");
+			}
+			_resyncStart = now;
+		}
+	}
+	else if( _frameReadyCount > 0 && _frameReadyCount < _connectedCount && g_conf.sv_timeout.GetInt() > 0 &&
+	         now - _frameWaitStart > (DWORD) g_conf.sv_timeout.GetInt() * 1000 )
+	{
+		// The others have sent their packets long ago. A player whose connection silently
+		// died (a VPN hiccup) would hold the game until the TCP timeout; drop him so that
+		// the game goes on and he can return.
+		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+		{
+			if( (*it)->descValid && !(*it)->ctrlValid && !(*it)->dead && !IsHostClient(GetRawPtr(*it)) )
+			{
+				BroadcastTextMessage(Format(g_lang.net_msg_player_timeout.Get(), (*it)->desc.nick));
+				Kick(GetRawPtr(*it), "not responding");
+			}
+		}
+		_frameWaitStart = now;
 	}
 }
 
@@ -207,6 +278,7 @@ void TankServer::OnListenerEvent()
 	cl.RegisterHandler(SV_POST_PLAYERREADY, VariantTypeId<bool>(), CreateDelegate(&TankServer::SvPlayerReady, this));
 	cl.RegisterHandler(SV_POST_ADDBOT, VariantTypeId<BotDesc>(), CreateDelegate(&TankServer::SvAddBot, this));
 	cl.RegisterHandler(SV_POST_PLAYERINFO, VariantTypeId<PlayerDesc>(), CreateDelegate(&TankServer::SvPlayerInfo, this));
+	cl.RegisterHandler(SV_POST_RESYNC_DONE, VariantTypeId<int>(), CreateDelegate(&TankServer::SvResyncDone, this));
 
 	cl.descValid = false;
 	cl.ready = false;
@@ -220,6 +292,7 @@ void TankServer::OnListenerEvent()
 	}
 
 	// send server info
+	_gameInfo.inProgress = _gameStarted;
 	cl.Post(CL_POST_GAMEINFO, Variant(_gameInfo));
 
 	// send new client ID
@@ -230,16 +303,21 @@ void TankServer::Reject(PeerServer *who, const std::string &reason)
 {
 	TRACE("sv: client %u rejected: %s", who->id, reason.c_str());
 	who->Post(CL_POST_ERRORMESSAGE, Variant(reason));
-	if( !who->dead )
+	Kick(who, "rejected");
+}
+
+void TankServer::Kick(PeerServer *who, const char *reason)
+{
+	if( who->dead )
+		return;
+	TRACE("sv: client %u disconnected by the server: %s", who->id, reason);
+	who->dead = true;
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 	{
-		who->dead = true;
-		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+		if( GetRawPtr(*it) == who )
 		{
-			if( GetRawPtr(*it) == who )
-			{
-				_dead.push_back(*it);
-				break;
-			}
+			_dead.push_back(*it);
+			break;
 		}
 	}
 }
@@ -261,34 +339,15 @@ void TankServer::OnDisconnect(Peer *who_, int err)
 	assert(dynamic_cast<PeerServer*>(who_));
 	PeerServer *who = static_cast<PeerServer*>(who_);
 	TRACE("sv: client %u disconnected (%d)", who->id, err);
-
-	if( !who->dead )
-	{
-		who->dead = true;
-		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
-		{
-			if( GetRawPtr(*it) == who )
-			{
-				_dead.push_back(*it);
-				break;
-			}
-		}
-	}
+	Kick(who, "connection closed");
 }
 
 void TankServer::RemoveClient(const SafePtr<PeerServer> &who)
 {
+	bool wasReturning = who->returning && who->id == _returningId;
+
 	if( who->descValid )
 	{
-		for( std::vector<PostType>::iterator it = _players.begin(); it != _players.end(); ++it )
-		{
-			if( CL_POST_PLAYERINFO == it->first && it->second.Value<PlayerDescEx>().id == who->id )
-			{
-				_players.erase(it);
-				break;
-			}
-		}
-
 		who->descValid = false;
 		--_connectedCount;
 		if( who->ctrlValid )
@@ -296,16 +355,42 @@ void TankServer::RemoveClient(const SafePtr<PeerServer> &who)
 			--_frameReadyCount;
 		}
 
-		// Remote calls are processed between frames in stream order, so every peer removes
-		// the player at the same frame: right before the first frame without his packet.
 		Variant arg(who->id);
-		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+		if( _gameStarted )
 		{
-			if( who != *it && !(*it)->dead )
+			// The slot stays: the frames get an empty packet for it and the player may return.
+			// Remote calls are processed between frames in stream order, so every peer marks
+			// the player absent at the same frame.
+			_absentIds.insert(who->id);
+			// (a returning player gets it too: it may come after the snapshot he loads)
+			for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 			{
-				(*it)->Post(CL_POST_PLAYERQUIT, arg);
+				if( who != *it && !(*it)->dead && ((*it)->descValid || (*it)->returning) )
+					(*it)->Post(CL_POST_PLAYERLEFT, arg);
 			}
 		}
+		else
+		{
+			for( std::vector<PostType>::iterator it = _players.begin(); it != _players.end(); ++it )
+			{
+				if( CL_POST_PLAYERINFO == it->first && it->second.Value<PlayerDescEx>().id == who->id )
+				{
+					_players.erase(it);
+					break;
+				}
+			}
+			for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+			{
+				if( who != *it && !(*it)->dead )
+					(*it)->Post(CL_POST_PLAYERQUIT, arg);
+			}
+		}
+	}
+
+	if( wasReturning )
+	{
+		TRACE("sv: the returning player %u is gone", who->id);
+		_returningId = 0; // the slot stays absent
 	}
 
 	who->Close();
@@ -320,7 +405,11 @@ void TankServer::RemoveClient(const SafePtr<PeerServer> &who)
 
 	if( _gameStarted )
 	{
-		if( _connectedCount > 0 && _frameReadyCount == _connectedCount )
+		if( _resync )
+		{
+			CheckResyncComplete(); // the leaver may have been the last one loading
+		}
+		else if( _connectedCount > 0 && _frameReadyCount == _connectedCount )
 		{
 			SendFrame(); // everybody else is waiting for the frame the leaver did not complete
 		}
@@ -334,6 +423,7 @@ void TankServer::RemoveClient(const SafePtr<PeerServer> &who)
 void TankServer::SendFrame()
 {
 	assert(_frameReadyCount == _connectedCount);
+	assert(!_resync);
 
 
 	//
@@ -343,16 +433,23 @@ void TankServer::SendFrame()
 	Variant arg;
 	arg.ChangeType(VariantTypeId<ControlPacketVector>());
 	ControlPacketVector &ctrl = arg.Value<ControlPacketVector>();
-	ctrl.resize(_connectedCount);
 
 	// Every peer applies the packets to its human players in player creation order, which is the
 	// order of the CL_POST_PLAYERINFO posts in _players. The old code used the reversed accept order
 	// of _clients, so with two players each one drove the other's tank.
-	int i = 0;
 	for( std::vector<PostType>::iterator pit = _players.begin(); pit != _players.end(); ++pit )
 	{
 		if( CL_POST_PLAYERINFO != pit->first ) continue;
 		unsigned short id = pit->second.Value<PlayerDescEx>().id;
+
+		if( _absentIds.count(id) )
+		{
+			ControlPacket empty;
+			memset(&empty, 0, sizeof(empty));
+			ctrl.push_back(empty);
+			continue;
+		}
+
 		PeerList::iterator it = _clients.begin();
 		for( ; it != _clients.end(); ++it )
 		{
@@ -361,8 +458,7 @@ void TankServer::SendFrame()
 		assert(it != _clients.end());
 		if( it == _clients.end() ) continue;
 		const ControlPacket &cp = (*it)->ctrl;
-		assert(i < _connectedCount);
-		ctrl[i++] = cp;
+		ctrl.push_back(cp);
 
 #ifdef NETWORK_DEBUG
 		std::pair<FrameToCSMap::iterator, bool> ib = _frame2cs.insert(FrameToCSMap::value_type(cp.frame, cp.checksum));
@@ -405,7 +501,8 @@ void TankServer::SendFrame()
 			{
 				TRACE("sv: extra packet added");
 				++(*it)->svlatency;
-				++_frameReadyCount;
+				if( 0 == _frameReadyCount++ )
+					_frameWaitStart = timeGetTime();
 				if( _frameReadyCount == _connectedCount )
 				{
 					SendFrame();
@@ -449,6 +546,12 @@ void TankServer::SvTextMessage(Peer *from, int task, const Variant &arg)
 void TankServer::SvControl(Peer *from, int task, const Variant &arg)
 {
 	PeerServer *who = static_cast<PeerServer *>(from);
+
+	if( _resync && !who->resyncDone )
+	{
+		return; // sent before the snapshot was loaded: it belongs to the discarded timeline
+	}
+
 	if( !_gameStarted || !who->descValid || who->dead || who->ctrlValid )
 	{
 		TRACE("sv: unexpected control packet from %u", who->id);
@@ -466,8 +569,9 @@ void TankServer::SvControl(Peer *from, int task, const Variant &arg)
 		who->ctrl = arg.Value<ControlPacket>();
 		who->Pause();
 
-		++_frameReadyCount;
-		if( _frameReadyCount == _connectedCount )
+		if( 0 == _frameReadyCount++ )
+			_frameWaitStart = timeGetTime();
+		if( !_resync && _frameReadyCount == _connectedCount )
 		{
 			if( _connectedCount > 1 )
 				who->Post(CL_POST_YOUARELAST, Variant(true)); // everybody else was waiting for this player
@@ -555,7 +659,7 @@ void TankServer::SvAddBot(Peer *from, int task, const Variant &arg)
 void TankServer::SvPlayerInfo(Peer *from, int task, const Variant &arg)
 {
 	PeerServer *who = static_cast<PeerServer *>(from);
-	if( who->dead )
+	if( who->dead || who->returning )
 		return;
 
 	PlayerDesc desc = arg.Value<PlayerDesc>();
@@ -565,7 +669,29 @@ void TankServer::SvPlayerInfo(Peer *from, int task, const Variant &arg)
 	{
 		if( _gameStarted )
 		{
-			Reject(who, g_lang.net_msg_game_in_progress.Get());
+			// only a player who left can come back, into his own slot
+			unsigned short slot = 0;
+			if( !_resync )
+			{
+				for( std::set<unsigned short>::const_iterator it = _absentIds.begin(); it != _absentIds.end(); ++it )
+				{
+					const PlayerDescEx *pde = FindPlayerInfo(*it);
+					if( pde && pde->pd.nick == desc.nick )
+					{
+						slot = *it;
+						break;
+					}
+				}
+			}
+			if( !slot )
+			{
+				Reject(who, g_lang.net_msg_game_in_progress.Get());
+				return;
+			}
+			who->id = slot;
+			who->desc = FindPlayerInfo(slot)->pd;
+			who->Post(CL_POST_SETID, Variant(slot));
+			BeginResync(who);
 			return;
 		}
 
@@ -632,6 +758,144 @@ void TankServer::SvPlayerInfo(Peer *from, int task, const Variant &arg)
 				break;
 			}
 		}
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// resynchronization
+//
+// A returning player needs the current state of the world. Loading a save is not exactly
+// the state the others have in memory (the order of some internal lists changes), so every
+// peer, the host included, loads the same snapshot and the game continues from it:
+//   1. no more frames; the packets collected for the next frame are dropped;
+//   2. the host's own client saves its level when it reaches the last frame sent
+//      (CL_POST_SNAPSHOT_REQUEST is processed between frames like any remote call);
+//   3. the snapshot goes to everybody, followed by CL_POST_RESYNC;
+//   4. each peer loads it, answers SV_POST_RESYNC_DONE and starts sending fresh packets;
+//   5. when everybody is done, CL_POST_PLAYERBACK and the frames continue.
+
+void TankServer::BeginResync(PeerServer *returning)
+{
+	PeerServer *host = NULL;
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+	{
+		if( (*it)->descValid && IsHostClient(GetRawPtr(*it)) )
+			host = GetRawPtr(*it);
+	}
+	if( !host )
+	{
+		Reject(returning, g_lang.net_msg_game_in_progress.Get());
+		return;
+	}
+
+	TRACE("sv: player %u '%s' returns; resync %d", returning->id, returning->desc.nick.c_str(), _resyncEpoch + 1);
+	returning->returning = true;
+	_returningId = returning->id;
+	_resync = true;
+	++_resyncEpoch;
+	_resyncStart = timeGetTime();
+
+	BroadcastTextMessage(Format(g_lang.net_msg_player_returning.Get(), returning->desc.nick));
+
+	// drop the packets collected for the next frame; everybody sends new ones after loading
+	_frameReadyCount = 0;
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+	{
+		(*it)->ctrlValid = false;
+		(*it)->svlatency = 0;
+		(*it)->resyncDone = false;
+	}
+
+	host->Post(CL_POST_SNAPSHOT_REQUEST, Variant(_resyncEpoch));
+
+	// paused peers must be able to deliver their SV_POST_RESYNC_DONE
+	PeerList copy(_clients);
+	for( PeerList::iterator it = copy.begin(); it != copy.end(); ++it )
+	{
+		(*it)->Resume();
+	}
+}
+
+void TankServer::OnSnapshot(int epoch, const std::vector<char> &data)
+{
+	if( !_resync || epoch != _resyncEpoch || _shutDown )
+		return;
+
+	TRACE("sv: snapshot %d: %u bytes", epoch, (unsigned) data.size());
+
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+	{
+		if( ((*it)->descValid || (*it)->returning) && !(*it)->dead )
+		{
+			for( size_t offset = 0; offset < data.size(); offset += SNAPSHOT_CHUNK )
+			{
+				Variant chunk;
+				chunk.ChangeType(VariantTypeId<SnapshotChunk>());
+				size_t size = __min(SNAPSHOT_CHUNK, data.size() - offset);
+				chunk.Value<SnapshotChunk>().data.assign(data.begin() + offset, data.begin() + offset + size);
+				(*it)->Post(CL_POST_SNAPSHOT_CHUNK, chunk);
+			}
+			(*it)->Post(CL_POST_RESYNC, Variant(epoch));
+		}
+	}
+}
+
+void TankServer::SvResyncDone(Peer *from, int task, const Variant &arg)
+{
+	PeerServer *who = static_cast<PeerServer *>(from);
+	if( !_resync || arg.Value<int>() != _resyncEpoch || who->dead || who->resyncDone )
+		return;
+
+	who->resyncDone = true;
+	if( who->returning )
+	{
+		// from now on his packets count; the frames wait for them once everybody is done
+		who->returning = false;
+		who->descValid = true;
+		++_connectedCount;
+	}
+	CheckResyncComplete();
+}
+
+void TankServer::CheckResyncComplete()
+{
+	if( !_resync )
+		return;
+
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+	{
+		if( ((*it)->descValid || (*it)->returning) && !(*it)->dead && !(*it)->resyncDone )
+			return;
+	}
+
+	TRACE("sv: resync %d complete", _resyncEpoch);
+	_resync = false;
+
+	if( _returningId )
+	{
+		bool present = false;
+		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+		{
+			if( (*it)->descValid && (*it)->id == _returningId )
+				present = true;
+		}
+		if( present )
+		{
+			// before the next frame on every stream: everybody brings the player back at the same frame
+			_absentIds.erase(_returningId);
+			Variant arg(_returningId);
+			for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+			{
+				if( (*it)->descValid )
+					(*it)->Post(CL_POST_PLAYERBACK, arg);
+			}
+		}
+		_returningId = 0;
+	}
+
+	if( _connectedCount > 0 && _frameReadyCount == _connectedCount )
+	{
+		SendFrame();
 	}
 }
 

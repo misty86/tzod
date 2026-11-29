@@ -27,6 +27,8 @@
 #include "functions.h"
 #include "Level.h"
 
+#include "TankServer.h"
+
 ///////////////////////////////////////////////////////////////////////////////
 
 TankClient::TankClient(void)
@@ -38,6 +40,11 @@ TankClient::TankClient(void)
   , _hasCtrl(false)
   , _lastArrivalTick(0)
   , _hostLeft(false)
+  , _snapshotRequested(false)
+  , _snapshotEpoch(0)
+  , _loadPending(false)
+  , _resyncEpoch(0)
+  , _inProgress(false)
 {
 	ZeroMemory(&_stats, sizeof(NetworkStats));
 	ZeroMemory(&_savedConf, sizeof(_savedConf));
@@ -118,6 +125,11 @@ void TankClient::Connect(const string_t &hostaddr)
 	_peer->RegisterHandler(CL_POST_PLAYERINFO, VariantTypeId<PlayerDescEx>(), CreateDelegate(&TankClient::ClSetPlayerInfo, this));
 	_peer->RegisterHandler(CL_POST_LEADING, VariantTypeId<float>(), CreateDelegate(&TankClient::ClLeading, this));
 	_peer->RegisterHandler(CL_POST_YOUARELAST, VariantTypeId<bool>(), CreateDelegate(&TankClient::ClYouAreLast, this));
+	_peer->RegisterHandler(CL_POST_PLAYERLEFT, VariantTypeId<unsigned short>(), CreateDelegate(&TankClient::ClPlayerLeft, this));
+	_peer->RegisterHandler(CL_POST_PLAYERBACK, VariantTypeId<unsigned short>(), CreateDelegate(&TankClient::ClPlayerBack, this));
+	_peer->RegisterHandler(CL_POST_SNAPSHOT_REQUEST, VariantTypeId<int>(), CreateDelegate(&TankClient::ClSnapshotRequest, this));
+	_peer->RegisterHandler(CL_POST_SNAPSHOT_CHUNK, VariantTypeId<SnapshotChunk>(), CreateDelegate(&TankClient::ClSnapshotChunk, this));
+	_peer->RegisterHandler(CL_POST_RESYNC, VariantTypeId<int>(), CreateDelegate(&TankClient::ClResync, this));
 
 	if( int err = _peer->Connect(&addr) )
 	{
@@ -311,7 +323,10 @@ void TankClient::ClGameInfo(Peer *from, int task, const Variant &arg)
 		}
 
 		g_level->Clear();
-		g_level->init_newdm(f->QueryStream(), gi.seed);
+		_inProgress = gi.inProgress;
+		if( !_inProgress )
+			g_level->init_newdm(f->QueryStream(), gi.seed);
+		// else the level comes with the first snapshot (see ClResync)
 	}
 	catch( const std::exception &e )
 	{
@@ -532,6 +547,130 @@ void TankClient::ClControl(Peer *from, int task, const Variant &arg)
 void TankClient::ClLeading(Peer *from, int task, const Variant &arg)
 {
 	_leading = arg.Value<float>();
+}
+
+static GC_Player* FindNetworkPlayer(unsigned short id)
+{
+	FOREACH( g_level->GetList(LIST_players), GC_Player, p )
+	{
+		if( !p->IsKilled() && dynamic_cast<GC_PlayerHuman *>(p) && p->GetNetworkID() == id )
+			return p;
+	}
+	return NULL;
+}
+
+static void WriteMessage(const std::string &fmt, const std::string &nick)
+{
+	if( g_gui )
+	{
+		char buf[256];
+		_snprintf_s(buf, _TRUNCATE, fmt.c_str(), nick.c_str());
+		static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(buf);
+	}
+}
+
+void TankClient::ClPlayerLeft(Peer *from, int task, const Variant &arg)
+{
+	// processed between frames, so it takes effect at the same frame on every peer
+	if( !_gameStarted )
+		return; // a returning player before his first snapshot
+	if( GC_Player *p = FindNetworkPlayer(arg.Value<unsigned short>()) )
+	{
+		TRACE("cl: player '%s' left", p->GetNick().c_str());
+		p->SetAbsent(true);
+		WriteMessage(g_lang.net_msg_player_left.Get(), p->GetNick());
+	}
+}
+
+void TankClient::ClPlayerBack(Peer *from, int task, const Variant &arg)
+{
+	if( GC_Player *p = FindNetworkPlayer(arg.Value<unsigned short>()) )
+	{
+		TRACE("cl: player '%s' is back", p->GetNick().c_str());
+		p->SetAbsent(false);
+	}
+	if( g_gui )
+		static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(g_lang.net_msg_resync_done.Get());
+}
+
+void TankClient::ClSnapshotRequest(Peer *from, int task, const Variant &arg)
+{
+	// We have just consumed the last frame the server sent; the level is saved in Update()
+	// before anything else can change it (no frames come until the resync is over).
+	_snapshotRequested = true;
+	_snapshotEpoch = arg.Value<int>();
+}
+
+void TankClient::ClSnapshotChunk(Peer *from, int task, const Variant &arg)
+{
+	const std::vector<char> &data = arg.Value<SnapshotChunk>().data;
+	if( _snapshot.size() + data.size() > 64 * 1024 * 1024 )
+	{
+		ProtocolError("snapshot is too big");
+		return;
+	}
+	_snapshot.insert(_snapshot.end(), data.begin(), data.end());
+}
+
+void TankClient::ClResync(Peer *from, int task, const Variant &arg)
+{
+	// the frames that follow belong to the snapshot's timeline: wait until it is loaded
+	_resyncEpoch = arg.Value<int>();
+	_loadPending = true;
+	_peer->Pause();
+}
+
+void TankClient::Update()
+{
+	if( _snapshotRequested )
+	{
+		_snapshotRequested = false;
+		std::vector<char> data;
+		try
+		{
+			g_level->SaveSnapshot(data);
+		}
+		catch( const std::exception &e )
+		{
+			TRACE("cl: could not save the snapshot - %s", e.what());
+			data.clear();
+		}
+		if( g_server && !data.empty() )
+			g_server->OnSnapshot(_snapshotEpoch, data);
+	}
+
+	if( _loadPending && _peer )
+	{
+		_loadPending = false;
+		TRACE("cl: loading snapshot %d (%u bytes)", _resyncEpoch, (unsigned) _snapshot.size());
+		try
+		{
+			g_level->LoadSnapshot(_snapshot, GetId());
+		}
+		catch( const std::exception &e )
+		{
+			TRACE("cl: could not load the snapshot - %s", e.what());
+			_snapshot.clear();
+			ProtocolError("bad snapshot");
+			return;
+		}
+		_snapshot.clear();
+
+		// the packets in flight belong to the discarded timeline
+		_hasCtrl = false;
+		_ctrl.clear();
+		_delayedCtrl.clear();
+
+		bool first = !_gameStarted;
+		_gameStarted = true;
+		_peer->Post(SV_POST_RESYNC_DONE, Variant(_resyncEpoch));
+		_peer->Resume();
+
+		if( first && eventStartGame )
+		{
+			INVOKE(eventStartGame) ();
+		}
+	}
 }
 
 void TankClient::ClYouAreLast(Peer *from, int task, const Variant &arg)

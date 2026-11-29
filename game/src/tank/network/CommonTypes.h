@@ -18,9 +18,20 @@ struct GameInfo
 	short timelimit;
 	short fraglimit;
 	bool  nightmode;
+	bool  inProgress; // the game has started: only a player who left can return
 };
 
 VARIANT_DECLARE_TYPE(GameInfo);
+
+///////////////////////////////////////////////////////////////////////////////
+
+// a piece of a level snapshot (Level::SaveSnapshot); a remote call carries at most 64K
+struct SnapshotChunk
+{
+	std::vector<char> data;
+};
+
+VARIANT_DECLARE_TYPE(SnapshotChunk);
 
 ///////////////////////////////////////////////////////////////////////////////
 

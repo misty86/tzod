@@ -370,9 +370,8 @@ void GC_Sound_link::Serialize(SaveFile &f)
 
 void GC_Sound_link::TimeStepFixed(float dt)
 {
-	assert(_object);
-
-	if( _object->IsKilled() )
+	// the object may have been killed in the frame the game was saved: a killed object is saved as NULL
+	if( !_object || _object->IsKilled() )
 		Kill();
 	else
 		MoveTo(_object->GetPos());

@@ -46,6 +46,23 @@ private:
 	SafePtr<File> _file;
 };
 
+// a stream over a byte vector, used for the network game snapshots
+class MemoryStream : public Stream
+{
+	std::vector<char> _data;
+	size_t _pos;
+public:
+	MemoryStream();
+	explicit MemoryStream(const std::vector<char> &data);
+	const std::vector<char>& GetData() const { return _data; }
+
+	virtual bool IsEof();
+	virtual unsigned long Read(void *dst, unsigned long blockSize, unsigned long numBlocks = 1);
+	virtual void Write(const void *src, unsigned long byteCount);
+	virtual unsigned long long Seek(long long amount, unsigned int origin);
+	virtual unsigned long long GetSize();
+};
+
 class File : public RefCounted
 {
 	friend class MemMap;

@@ -381,10 +381,12 @@ void GC_Object::Serialize(SaveFile &f)
 	if( f.loading() )
 	{
 		assert(NULL == _firstNotify);
+		Notify **tail = &_firstNotify; // keep the saved order: notifications are delivered in list order
 		for( size_t i = 0; i < count; i++ )
 		{
-			_firstNotify = new Notify(_firstNotify);
-			_firstNotify->Serialize(f);
+			*tail = new Notify(NULL);
+			(*tail)->Serialize(f);
+			tail = &(*tail)->next;
 		}
 	}
 	else

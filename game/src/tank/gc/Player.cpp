@@ -39,6 +39,7 @@
 GC_Player::GC_Player()
   : GC_Service()
   , _memberOf(this)
+  , _absent(false)
 {
 	_timeRespawn = PLAYER_RESPAWNTIME;
 
@@ -76,6 +77,7 @@ GC_Player::GC_Player()
 GC_Player::GC_Player(FromFile)
   : GC_Service(FromFile())
   , _memberOf(this)
+  , _absent(false)
 {
 }
 
@@ -97,6 +99,21 @@ void GC_Player::Serialize(SaveFile &f)
 	f.Serialize(_team);
 	f.Serialize(_timeRespawn);
 	f.Serialize(_vehicle);
+	f.Serialize(_absent);
+}
+
+void GC_Player::SetAbsent(bool absent)
+{
+	_absent = absent;
+	if( absent )
+	{
+		if( _vehicle )
+			_vehicle->Kill(); // no damage, so nobody scores; OnVehicleKill resets _vehicle
+	}
+	else
+	{
+		_timeRespawn = 0; // respawn on the next frame
+	}
 }
 
 void GC_Player::MapExchange(MapFile &f)
@@ -170,7 +187,7 @@ void GC_Player::TimeStepFixed(float dt)
 {
 	GC_Service::TimeStepFixed( dt );
 
-	if( !GetVehicle() )
+	if( !GetVehicle() && !_absent )
 	{
 		_timeRespawn -= dt;
 		if( _timeRespawn <= 0 )
@@ -449,6 +466,8 @@ GC_PlayerLocal::GC_PlayerLocal()
 
 GC_PlayerLocal::GC_PlayerLocal(FromFile)
   : GC_PlayerHuman(FromFile())
+  , _lastLightKeyState(false)
+  , _lastLightsState(true)
 {
 }
 
@@ -493,6 +512,10 @@ void GC_PlayerLocal::Serialize(SaveFile &f)
 {
 	GC_PlayerHuman::Serialize(f);
 	f.Serialize(_profile);
+	// same layout as GC_PlayerRemote: a network snapshot turns local players of one peer
+	// into remote players of another (see Level::Unserialize)
+	unsigned short networkId = (!f.loading() && g_client) ? g_client->GetId() : 0;
+	f.Serialize(networkId);
 	if( f.loading() )
 	{
 		SetProfile(_profile);
@@ -814,6 +837,8 @@ GC_PlayerRemote::~GC_PlayerRemote()
 void GC_PlayerRemote::Serialize(SaveFile &f)
 {
 	GC_PlayerHuman::Serialize(f);
+	string_t profile; // same layout as GC_PlayerLocal
+	f.Serialize(profile);
 	f.Serialize(_networkId);
 }
 

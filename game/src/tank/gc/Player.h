@@ -18,6 +18,7 @@ class GC_Player : public GC_Service
 	MemberOfGlobalList<LIST_players> _memberOf;
 
 	float     _timeRespawn;
+	bool      _absent;       // a network player who left: no vehicle, keeps the score, may return
 
 	int       _team;
 	int       _score;
@@ -73,6 +74,10 @@ public:
 
 	void SetScore(int score);
 	int GetScore() const { return _score; }
+
+	// network game: the player has left (or returned); called at the same frame on every peer
+	void SetAbsent(bool absent);
+	bool IsAbsent() const { return _absent; }
 
 public:
 	GC_Player();

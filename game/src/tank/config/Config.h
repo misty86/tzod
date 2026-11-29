@@ -70,6 +70,7 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 	VAR_FLOAT(  sv_speed,           100 )  HELPSTRING("percent")
 	VAR_FLOAT(  sv_timelimit,         7 )  HELPSTRING("minutes")
 	VAR_INT(    sv_fraglimit,        21 )
+	VAR_INT(    sv_timeout,          10 )  HELPSTRING("seconds without input before a network player is disconnected")
 	VAR_BOOL(   sv_nightmode,     false )
 	VAR_STR(    sv_lobby,            "" )
 	VAR_BOOL(   sv_use_lobby,     false )

@@ -26,4 +26,14 @@ VARIANT_IMPLEMENT_TYPE(BotDesc)
 	return s & value.pd & value.level;
 }
 
+VARIANT_IMPLEMENT_TYPE(SnapshotChunk)
+{
+	unsigned short size = (unsigned short) value.data.size();
+	s & size;
+	value.data.resize(size);
+	if( size )
+		s.Serialize(&value.data[0], size);
+	return s;
+}
+
 // end of file

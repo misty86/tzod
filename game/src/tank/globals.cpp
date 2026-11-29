@@ -57,6 +57,8 @@ void UpdateNetwork()
 		delete s_deadServers[i];
 	s_deadServers.clear();
 
+	if( g_client )
+		g_client->Update(); // may hand a snapshot to g_server
 	if( g_server )
 		g_server->Update();
 }

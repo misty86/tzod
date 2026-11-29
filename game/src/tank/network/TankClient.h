@@ -49,6 +49,15 @@ public:
 	} _savedConf;
 	void RestoreConf();
 
+	// resynchronization (see TankServer.cpp); the level is saved and loaded from Update(),
+	// never from inside a network callback, which may run in the middle of Level::TimeStep
+	bool _snapshotRequested;
+	int  _snapshotEpoch;
+	bool _loadPending;
+	int  _resyncEpoch;
+	std::vector<char> _snapshot;
+	bool _inProgress; // joined a running game: it starts with the first snapshot
+
 public:
 	int _latency;
 
@@ -67,6 +76,10 @@ public:
 
 	void Connect(const string_t &hostaddr);
 	void ShutDown();
+
+	// called once per main loop iteration outside of any network callback
+	void Update();
+	bool IsReturning() const { return _inProgress && !_gameStarted; }
 
 	void SendPlayerReady(bool ready);
 	void SendAddBot(const BotDesc &bot);
@@ -103,6 +116,11 @@ private:
 	void ClSetPlayerInfo(Peer *from, int task, const Variant &arg);
 	void ClLeading(Peer *from, int task, const Variant &arg);
 	void ClYouAreLast(Peer *from, int task, const Variant &arg);
+	void ClPlayerLeft(Peer *from, int task, const Variant &arg);
+	void ClPlayerBack(Peer *from, int task, const Variant &arg);
+	void ClSnapshotRequest(Peer *from, int task, const Variant &arg);
+	void ClSnapshotChunk(Peer *from, int task, const Variant &arg);
+	void ClResync(Peer *from, int task, const Variant &arg);
 };
 
 ///////////////////////////////////////////////////////////////////////////////

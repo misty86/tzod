@@ -468,16 +468,61 @@ Level::~Level()
 	assert(_editorModeListeners.empty());
 }
 
+// the save format changed in the network edition (seed, absent players, pointer ids)
+#define SAVE_VERSION 0x1514
+
 void Level::Unserialize(const char *fileName)
+{
+	TRACE("Loading saved game from file '%s'...", fileName);
+	SafePtr<FS::Stream> stream(g_fs->Open(fileName, FS::ModeRead)->QueryStream());
+	Unserialize(stream, false, 0);
+}
+
+void Level::SaveSnapshot(std::vector<char> &result)
+{
+	SafePtr<FS::MemoryStream> stream(new FS::MemoryStream());
+	Serialize(SafePtr<FS::Stream>(stream), true);
+	result = stream->GetData();
+}
+
+void Level::LoadSnapshot(const std::vector<char> &data, unsigned short localId)
+{
+	int netLatency = _netLatency; // a property of the connection, not of the world
+	Clear();
+	_netLatency = netLatency;
+
+	SafePtr<FS::MemoryStream> stream(new FS::MemoryStream(data));
+	Unserialize(SafePtr<FS::Stream>(stream), true, localId);
+
+	// Cameras belong to the local players of the peer that made the snapshot.
+	FOREACH_SAFE( GetList(LIST_cameras), GC_Camera, camera )
+	{
+		if( !camera->IsKilled() )
+			camera->Kill();
+	}
+	FOREACH( GetList(LIST_players), GC_Player, player )
+	{
+		if( GC_PlayerLocal *local = dynamic_cast<GC_PlayerLocal *>(player) )
+		{
+			if( local->IsKilled() ) continue;
+			new GC_Camera(WrapRawPtr(local));
+			const string_t &profile = g_conf.cl_playerinfo.profile.Get();
+			if( profile.empty() )
+				local->SelectFreeProfile();
+			else
+				local->SetProfile(profile);
+		}
+	}
+	GC_Camera::UpdateLayout();
+}
+
+void Level::Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsigned short localId)
 {
 	assert(IsSafeMode());
 	assert(IsEmpty());
 
-	TRACE("Loading saved game from file '%s'...", fileName);
-
 	SetEditorMode(false);
 
-	SafePtr<FS::Stream> stream(g_fs->Open(fileName, FS::ModeRead)->QueryStream());
 	SaveFile f(stream, true);
 
 	bool result = true;
@@ -486,10 +531,15 @@ void Level::Unserialize(const char *fileName)
 		SaveHeader sh;
 		stream->Read(&sh, sizeof(SaveHeader));
 
-		if( VERSION != sh.dwVersion )
+		if( SAVE_VERSION != sh.dwVersion )
 			throw std::runtime_error("invalid version");
 
 		_gameType = sh.dwGameType;
+		_seed = sh.seed;
+#ifdef NETWORK_DEBUG
+		_frame = sh.frame;
+		_checksum = sh.checksum;
+#endif
 
 		g_conf.sv_timelimit.SetFloat(sh.timelimit);
 		g_conf.sv_fraglimit.SetInt(sh.fraglimit);
@@ -508,7 +558,17 @@ void Level::Unserialize(const char *fileName)
 			{
 				break;
 			}
-			f.RegPointer(GC_Object::Create(type));
+			if( snapshot && (GC_PlayerLocal::GetTypeStatic() == type || GC_PlayerRemote::GetTypeStatic() == type) )
+			{
+				// both classes have the same layout; the network id decides which one this peer needs
+				unsigned short id;
+				f.Serialize(id);
+				type = (id == localId) ? GC_PlayerLocal::GetTypeStatic() : GC_PlayerRemote::GetTypeStatic();
+			}
+			GC_Object *obj = GC_Object::Create(type);
+			if( !obj )
+				throw std::runtime_error("invalid object type");
+			f.RegPointer(obj);
 		}
 
 		// read objects contents in the same order as pointers
@@ -622,8 +682,6 @@ void Level::Unserialize(const char *fileName)
 
 void Level::Serialize(const char *fileName)
 {
-	assert(IsSafeMode());
-
 	struct PauseGuard // the game is unpaused even when saving throws
 	{
 		PauseGuard() { PauseGame(true); }
@@ -633,11 +691,23 @@ void Level::Serialize(const char *fileName)
 	TRACE("Saving game to file '%s'...", fileName);
 
 	SafePtr<FS::Stream> stream(g_fs->Open(fileName, FS::ModeWrite)->QueryStream());
+	Serialize(stream, false);
+}
+
+void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
+{
+	assert(IsSafeMode());
+
 	SaveFile f(stream, false);
 
 	SaveHeader sh = {0};
 	strncpy(sh.theme, _infoTheme.c_str(), sizeof(sh.theme) - 1);
-	sh.dwVersion    = VERSION;
+	sh.dwVersion    = SAVE_VERSION;
+	sh.seed         = _seed;
+#ifdef NETWORK_DEBUG
+	sh.frame        = _frame;
+	sh.checksum     = _checksum;
+#endif
 	sh.dwGameType   = _gameType;
 	sh.fraglimit    = g_conf.sv_fraglimit.GetInt();
 	sh.timelimit    = g_conf.sv_timelimit.GetFloat();
@@ -660,6 +730,11 @@ void Level::Serialize(const char *fileName)
 		{
 			ObjectType type = object->GetType();
 			stream->Write(&type, sizeof(type));
+			if( snapshot && (GC_PlayerLocal::GetTypeStatic() == type || GC_PlayerRemote::GetTypeStatic() == type) )
+			{
+				unsigned short id = static_cast<GC_Player *>(object)->GetNetworkID();
+				stream->Write(&id, sizeof(id));
+			}
 			f.RegPointer(object);
 		}
 	}

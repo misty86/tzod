@@ -27,7 +27,73 @@ Stream::Stream(const SafePtr<File> &parent)
 
 Stream::~Stream()
 {
-	_file->Unstream();
+	if( _file )
+		_file->Unstream();
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
+MemoryStream::MemoryStream()
+  : Stream(NULL)
+  , _pos(0)
+{
+}
+
+MemoryStream::MemoryStream(const std::vector<char> &data)
+  : Stream(NULL)
+  , _data(data)
+  , _pos(0)
+{
+}
+
+bool MemoryStream::IsEof()
+{
+	return _pos >= _data.size();
+}
+
+unsigned long MemoryStream::Read(void *dst, unsigned long blockSize, unsigned long numBlocks)
+{
+	size_t bytes = (size_t) blockSize * numBlocks;
+	if( _pos + bytes > _data.size() )
+	{
+		throw std::runtime_error("unexpected end of data");
+	}
+	if( bytes )
+	{
+		memcpy(dst, &_data[_pos], bytes);
+	}
+	_pos += bytes;
+	return numBlocks;
+}
+
+void MemoryStream::Write(const void *src, unsigned long byteCount)
+{
+	if( _pos + byteCount > _data.size() )
+	{
+		_data.resize(_pos + byteCount);
+	}
+	if( byteCount )
+	{
+		memcpy(&_data[_pos], src, byteCount);
+	}
+	_pos += byteCount;
+}
+
+unsigned long long MemoryStream::Seek(long long amount, unsigned int origin)
+{
+	long long base = SEEK_SET == origin ? 0 : SEEK_CUR == origin ? (long long) _pos : (long long) _data.size();
+	long long pos = base + amount;
+	if( pos < 0 || pos > (long long) _data.size() )
+	{
+		throw std::runtime_error("seek out of range");
+	}
+	_pos = (size_t) pos;
+	return _pos;
+}
+
+unsigned long long MemoryStream::GetSize()
+{
+	return _data.size();
 }
 
 ///////////////////////////////////////////////////////////////////////////////

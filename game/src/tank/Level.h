@@ -180,6 +180,9 @@ class Level
 		int   width;
 		int   height;
 		char  theme[MAX_PATH];
+		unsigned long seed;  // net_rand state: a network snapshot continues the same sequence
+		int   frame;         // NETWORK_DEBUG frame counter
+		DWORD checksum;      // NETWORK_DEBUG checksum of that frame
 	};
 
 	ObjectList _objectLists[GLOBAL_LIST_COUNT];
@@ -294,6 +297,17 @@ public:
 
 	void Unserialize(const char *fileName);
 	void Serialize(const char *fileName);
+
+	// Network game resynchronization (a player returns): every peer loads the same snapshot.
+	// In a snapshot each human player is tagged with its network id, so every peer turns
+	// its own player into GC_PlayerLocal and the others into GC_PlayerRemote.
+	void SaveSnapshot(std::vector<char> &result);
+	void LoadSnapshot(const std::vector<char> &data, unsigned short localId);
+
+private:
+	void Serialize(const SafePtr<FS::Stream> &stream, bool snapshot);
+	void Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsigned short localId);
+public:
 
 	void Export(const SafePtr<FS::Stream> &file);
 	void Import(const SafePtr<FS::Stream> &file, bool execInitScript);

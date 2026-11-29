@@ -21,6 +21,8 @@ public:
 	bool                ctrlValid;
 	bool                ready;
 	bool                dead;       // disconnected; removed by TankServer::Update
+	bool                returning;  // takes the slot of a player who left the running game
+	bool                resyncDone; // loaded the current snapshot
 
 	PeerServer(SOCKET s_);
 };
@@ -42,10 +44,21 @@ class TankServer
 	typedef std::pair<int, Variant> PostType;
 	std::vector<PostType> _players; // including bots
 
+	// Players who left the running game keep their slot (and score) and may return.
+	// Their slot gets an empty control packet in every frame.
+	std::set<unsigned short> _absentIds;
+
 	int _connectedCount;
 	int _frameReadyCount;     // how much clients have ctrl data in buffer
+	DWORD _frameWaitStart;    // when the first packet of the pending frame arrived
 	bool _gameStarted;
 	bool _shutDown;
+
+	// resynchronization: while a player returns, every peer loads a snapshot of the host's level
+	bool  _resync;
+	int   _resyncEpoch;
+	DWORD _resyncStart;
+	unsigned short _returningId; // 0 if the returning player is gone
 
 	Socket _socketListen;
 
@@ -62,7 +75,12 @@ class TankServer
 	void OnDisconnect(Peer *who, int err);
 	void RemoveClient(const SafePtr<PeerServer> &who);
 	void Reject(PeerServer *who, const std::string &reason);
+	void Kick(PeerServer *who, const char *reason);
 	void CheckAllReady();
+	void BeginResync(PeerServer *returning);
+	void CheckResyncComplete();
+	bool IsHostClient(const PeerServer *peer) const;
+	const PlayerDescEx* FindPlayerInfo(unsigned short id) const;
 
 	void BroadcastTextMessage(const std::string &msg);
 
@@ -72,6 +90,7 @@ class TankServer
 	void SvPlayerReady(Peer *from, int task, const Variant &arg);
 	void SvAddBot(Peer *from, int task, const Variant &arg);
 	void SvPlayerInfo(Peer *from, int task, const Variant &arg);
+	void SvResyncDone(Peer *from, int task, const Variant &arg);
 
 public:
 	TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announcer);
@@ -82,6 +101,9 @@ public:
 
 	// called once per main loop iteration outside of any network callback
 	void Update();
+
+	// the host's own client has saved its level for the resynchronization
+	void OnSnapshot(int epoch, const std::vector<char> &data);
 
 	std::string GetStats() const;
 };
