@@ -357,12 +357,17 @@ void Edit::Paste()
 #ifdef _UNICODE
 		if( HANDLE hData = GetClipboardData(CF_UNICODETEXT) )
 #else
-		if( HANDLE hData = GetClipboardData(CF_OEMTEXT) )
+		if( HANDLE hData = GetClipboardData(CF_TEXT) ) // ANSI (cp1251); CF_OEMTEXT turned Cyrillic into cp866
 #endif
 		{
 			if( const char *data = (const char *) GlobalLock(hData) )
 			{
-				string_t data1(data);
+				string_t data1;
+				for( ; *data; ++data )
+				{
+					// a pasted line break or tab in a nickname broke config.cfg
+					data1.push_back((unsigned char) *data < 0x20 ? ' ' : *data);
+				}
 				GlobalUnlock(hData);
 
 				ostrstream_t buf;
@@ -416,7 +421,7 @@ void Edit::Copy() const
 #ifdef UNICODE
 				if( !SetClipboardData(CF_UNICODETEXT, hData) )
 #else
-				if( !SetClipboardData(CF_OEMTEXT, hData) )
+				if( !SetClipboardData(CF_TEXT, hData) )
 #endif
 				{
 //					TRACE(_T("Failed to set clipboard data: %d"), GetLastError());

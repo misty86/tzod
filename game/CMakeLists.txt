@@ -59,6 +59,9 @@ target_precompile_headers(tank PRIVATE src/tank/stdafx.h)
 set_source_files_properties(src/tank/Md5.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_link_libraries(tank PRIVATE lua zlib oggvorbis
 	winmm dxguid dsound dinput8 comctl32 ws2_32 opengl32 shell32 user32 gdi32 advapi32 ole32)
+# Saved games store notification handlers as raw code addresses (GC_Object::Serialize):
+# with address space randomization a save could not be loaded after a reboot.
+target_link_options(tank PRIVATE /DYNAMICBASE:NO)
 set_target_properties(tank PROPERTIES
 	OUTPUT_NAME tank
 	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

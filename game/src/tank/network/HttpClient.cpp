@@ -203,6 +203,7 @@ void HttpClient::Get(const std::string &url, const Param &param)
 		TRACE("http client: ERROR - Unable to select event (%u)", WSAGetLastError());
 		assert(eventResult);
 		INVOKE(eventResult) (WSAGetLastError(), "Unable to select event", NULL);
+		return;
 	}
 
 	_socket.SetCallback(CreateDelegate(&HttpClient::OnSocketEvent, this));
@@ -211,20 +212,14 @@ void HttpClient::Get(const std::string &url, const Param &param)
 	TRACE("http: connecting to %s", inet_ntoa(addr.sin_addr));
 
 
-	if( !connect(_socket, (sockaddr *) &addr, sizeof(sockaddr_in)) )
+	if( connect(_socket, (sockaddr *) &addr, sizeof(sockaddr_in)) && WSAEWOULDBLOCK != WSAGetLastError() )
 	{
+		int err = WSAGetLastError();
 		_socket.Close();
-		TRACE("cl: ERROR - connect call failed!");
+		TRACE("http: error %d; WSAEWOULDBLOCK expected!", err);
 		assert(eventResult);
-		INVOKE(eventResult) (WSAGetLastError(), "Could not connect", NULL);
+		INVOKE(eventResult) (err, "Could not connect", NULL);
 		return;
-	}
-	if( WSAEWOULDBLOCK != WSAGetLastError() )
-	{
-		_socket.Close();
-		TRACE("cl: error %d; WSAEWOULDBLOCK expected!", WSAGetLastError());
-		assert(eventResult);
-		INVOKE(eventResult) (WSAGetLastError(), "Could not connect", NULL);
 	}
 
 
@@ -265,6 +260,7 @@ void HttpClient::OnSocketEvent()
 			TRACE("http: could not connect 0x%08x", ne.iErrorCode[FD_CONNECT_BIT]);
 			assert(eventResult);
 			INVOKE(eventResult) (ne.iErrorCode[FD_CONNECT_BIT], "could not connect", NULL);
+			return;
 		}
 		_connected = true;
 		TRACE("http: connected");

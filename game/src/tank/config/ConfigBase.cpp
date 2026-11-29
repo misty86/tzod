@@ -356,7 +356,10 @@ bool ConfVarString::Write(FILE *file, int indent) const
 			fputs("\\t", file);
 			break;
 		default:
-			fputc(c, file);
+			if( (unsigned char) c < 0x20 )
+				fprintf(file, "\\%03u", (unsigned char) c); // a raw \r ended the Lua string and the whole config was lost
+			else
+				fputc(c, file);
 		}
 	}
 	fputc('"', file);
