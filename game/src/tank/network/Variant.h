@@ -16,9 +16,11 @@ public:
 	void EntityEnd();
 	bool EntityProbe() const;
 	bool IsEmpty() const;
+	bool HasError() const { return _error; } // malformed input; the stream cannot be used any more
 
-	int Send(SOCKET s, size_t *outSent = NULL);
-	int Recv(SOCKET s);
+	int Send(SOCKET s, size_t *outSent = NULL); // returns 0 or a WSA error code; outSent is always set
+	enum { RECV_ERROR = -1, RECV_CLOSED = 0, RECV_WOULDBLOCK = -2 };
+	int Recv(SOCKET s);                         // number of bytes received or one of RECV_*
 
 	size_t GetTraffic() const;
 	size_t GetPending() const { return _buffer.size(); }
@@ -30,6 +32,7 @@ private:
 	size_t _entitySizeOffset;
 	z_stream _z;
 	bool _serialization;
+	bool _error;
 };
 
 ///////////////////////////////////////////////////////////////////////////////

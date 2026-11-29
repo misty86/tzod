@@ -55,6 +55,7 @@ class ConnectDlg : public Dialog
 	Button *_btnOK;
 	Edit   *_name;
 	bool    _auto;
+	bool    _bound; // g_client events point to this dialog
 
 public:
 	ConnectDlg(Window *parent, const char *autoConnect);
@@ -63,6 +64,8 @@ public:
 protected:
 	void OnOK();
 	void OnCancel();
+	void Unbind();
+	virtual bool OnRawChar(int c);
 
 	void OnConnected();
 	void OnError(const std::string &msg);
@@ -115,6 +118,7 @@ class WaitingForPlayersDlg : public Dialog
 	static const size_t _maxPings = 5;
 	std::vector<DWORD> _pings;
 	bool _autoReadySent;
+	std::set<unsigned short> _readyIds; // survives the list rebuilds in OnPlayersUpdate
 
 public:
 	WaitingForPlayersDlg(Window *parent);
@@ -129,6 +133,7 @@ protected:
 	void OnAddBotClose(int result);
 	void OnOK();
 	void OnCancel();
+	virtual bool OnRawChar(int c);
 	void OnSendMessage(const string_t &msg);
 
 	// client event handlers

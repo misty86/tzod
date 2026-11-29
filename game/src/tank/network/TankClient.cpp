@@ -37,8 +37,10 @@ TankClient::TankClient(void)
   , _latency(1)
   , _hasCtrl(false)
   , _lastArrivalTick(0)
+  , _hostLeft(false)
 {
 	ZeroMemory(&_stats, sizeof(NetworkStats));
+	ZeroMemory(&_savedConf, sizeof(_savedConf));
 }
 
 TankClient::~TankClient(void)
@@ -125,7 +127,19 @@ void TankClient::Connect(const string_t &hostaddr)
 
 void TankClient::OnDisconnect(Peer *peer, int err)
 {
-	// TODO: treat this as an error when disconnect is unexpected
+	if( _gameStarted )
+	{
+		// Without the server no frames arrive and the game stands still. The players
+		// see why and leave through the menu.
+		TRACE("cl: lost connection to the server (%d)", err);
+		if( !_hostLeft )
+		{
+			_hostLeft = true;
+			ClTextMessage(peer, -1, Variant(g_lang.net_msg_host_left.Get()));
+		}
+		return;
+	}
+
 	Variant arg(g_lang.net_msg_connection_failed.Get());
 	if( err )
 	{
@@ -144,11 +158,33 @@ void TankClient::ShutDown()
 		_peer->Close();
 		_peer = NULL;
 	}
+	RestoreConf();
+}
+
+void TankClient::RestoreConf()
+{
+	if( _savedConf.valid )
+	{
+		_savedConf.valid = false;
+		g_conf.sv_timelimit.SetInt(_savedConf.timelimit);
+		g_conf.sv_fraglimit.SetInt(_savedConf.fraglimit);
+		g_conf.sv_fps.SetFloat(_savedConf.fps);
+		g_conf.sv_nightmode.Set(_savedConf.nightmode);
+	}
+}
+
+void TankClient::ProtocolError(const char *what)
+{
+	TRACE("cl: protocol error - %s", what);
+	if( _peer )
+		_peer->Close(); // nothing more is dispatched from this connection
+	OnDisconnect(GetRawPtr(_peer), -1);
 }
 
 void TankClient::SendTextMessage(const std::string &msg)
 {
-	_peer->Post(SV_POST_TEXTMESSAGE, Variant(msg));
+	if( _peer )
+		_peer->Post(SV_POST_TEXTMESSAGE, Variant(msg));
 }
 
 void TankClient::SendControl(const ControlPacket &cp)
@@ -164,7 +200,7 @@ void TankClient::SendControl(const ControlPacket &cp)
 
 	if( g_cmdline.fakeLag > 0 )
 		_delayedCtrl.push_back(std::make_pair(timeGetTime() + g_cmdline.fakeLag, cp));
-	else
+	else if( _peer )
 		_peer->Post(SV_POST_CONTROL, Variant(cp));
 	_frame++;
 
@@ -179,24 +215,31 @@ void TankClient::SendControl(const ControlPacket &cp)
 
 void TankClient::SendPlayerReady(bool ready)
 {
-	assert(!_gameStarted);
-	_peer->Post(SV_POST_PLAYERREADY, Variant(ready));
+	if( _peer && !_gameStarted )
+		_peer->Post(SV_POST_PLAYERREADY, Variant(ready));
 }
 
 void TankClient::SendAddBot(const BotDesc &bot)
 {
-	_peer->Post(SV_POST_ADDBOT, Variant(bot));
+	if( _peer )
+		_peer->Post(SV_POST_ADDBOT, Variant(bot));
 }
 
 void TankClient::SendPlayerInfo(const PlayerDesc &pd)
 {
-	_peer->Post(SV_POST_PLAYERINFO, Variant(pd));
+	if( _peer )
+		_peer->Post(SV_POST_PLAYERINFO, Variant(pd));
 }
 
 void TankClient::GetStatistics(NetworkStats *pStats)
 {
 	if( !_delayedCtrl.empty() )
 		FlushDelayedControl();
+	if( !_peer )
+	{
+		ZeroMemory(pStats, sizeof(NetworkStats));
+		return;
+	}
 	pStats->bytesSent = _peer->GetTrafficOut();
 	pStats->bytesRecv = _peer->GetTrafficIn();
 	pStats->bytesPending = _peer->GetPending();
@@ -210,15 +253,33 @@ void TankClient::GetStatistics(NetworkStats *pStats)
 
 void TankClient::ClGameInfo(Peer *from, int task, const Variant &arg)
 {
-	assert(!_gameStarted);
+	if( _gameStarted || _savedConf.valid )
+	{
+		ProtocolError("unexpected game info");
+		return;
+	}
 
-	const GameInfo &gi = arg.Value<GameInfo>();
+	GameInfo gi = arg.Value<GameInfo>();
+	gi.cMapName[MAX_PATH - 1] = 0; // raw bytes from the network
+	gi.cServerName[MAX_SRVNAME - 1] = 0;
 
 	if( 0 != memcmp(gi.exeVer, g_md5.bytes, 16) )
 	{
 		ClErrorMessage(NULL, -1, Variant(g_lang.net_connect_error_server_version.Get()));
 		return;
 	}
+
+	if( !gi.cMapName[0] || strstr(gi.cMapName, "..") || strpbrk(gi.cMapName, "\\/:") )
+	{
+		ProtocolError("bad map name");
+		return;
+	}
+
+	_savedConf.valid = true;
+	_savedConf.timelimit = g_conf.sv_timelimit.GetInt();
+	_savedConf.fraglimit = g_conf.sv_fraglimit.GetInt();
+	_savedConf.fps = g_conf.sv_fps.GetFloat();
+	_savedConf.nightmode = g_conf.sv_nightmode.Get();
 
 	g_conf.sv_timelimit.SetInt(gi.timelimit);
 	g_conf.sv_fraglimit.SetInt(gi.fraglimit);
@@ -271,13 +332,18 @@ void TankClient::ClGameInfo(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClSetId(Peer *from, int task, const Variant &arg)
 {
-	assert(!_gameStarted);
+	if( _gameStarted )
+	{
+		ProtocolError("unexpected id");
+		return;
+	}
 	_clientId = arg.Value<unsigned short>();
 }
 
 void TankClient::ClPlayerReady(Peer *from, int task, const Variant &arg)
 {
-	assert(!_gameStarted);
+	if( _gameStarted )
+		return;
 	if( eventPlayerReady )
 	{
 		INVOKE(eventPlayerReady) (arg.Value<PlayerReady>().id, arg.Value<PlayerReady>().ready);
@@ -286,7 +352,8 @@ void TankClient::ClPlayerReady(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClStartGame(Peer *from, int task, const Variant &arg)
 {
-	assert(!_gameStarted);
+	if( _gameStarted )
+		return;
 	_gameStarted = true;
 
 
@@ -300,7 +367,11 @@ void TankClient::ClStartGame(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClSetPlayerInfo(Peer *from, int task, const Variant &arg)
 {
-	assert(!_gameStarted);
+	if( _gameStarted )
+	{
+		ProtocolError("player info after the start");
+		return;
+	}
 
 	const PlayerDescEx &pde = arg.Value<PlayerDescEx>();
 
@@ -387,11 +458,13 @@ void TankClient::ClPlayerQuit(Peer *from, int task, const Variant &arg)
 	{
 		if( GC_PlayerRemote *p = dynamic_cast<GC_PlayerRemote*>(*it) )
 		{
-			if( p->GetNetworkID() == id )
+			if( !p->IsKilled() && p->GetNetworkID() == id )
 			{
 				if( g_gui )
 				{
-					static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(g_lang.msg_player_quit.Get());
+					char buf[256];
+					_snprintf_s(buf, _TRUNCATE, g_lang.net_msg_player_left.Get().c_str(), p->GetNick().c_str());
+					static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(buf);
 				}
 				p->Kill();
 				break;
@@ -408,6 +481,11 @@ void TankClient::ClPlayerQuit(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClAddBot(Peer *from, int task, const Variant &arg)
 {
+	if( _gameStarted )
+	{
+		ProtocolError("bot added after the start");
+		return;
+	}
 	const BotDesc &bd = arg.Value<BotDesc>();
 	GC_PlayerAI *ai = new GC_PlayerAI();
 
@@ -427,9 +505,24 @@ void TankClient::ClAddBot(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClControl(Peer *from, int task, const Variant &arg)
 {
-	assert(_gameStarted);
-	assert(g_level);
-	assert(!_hasCtrl);
+	if( !_gameStarted || _hasCtrl )
+	{
+		ProtocolError("unexpected frame");
+		return;
+	}
+
+	// Level::Step applies one packet to every human player
+	size_t humans = 0;
+	FOREACH( g_level->GetList(LIST_players), GC_Player, p )
+	{
+		if( !p->IsKilled() && dynamic_cast<GC_PlayerHuman *>(p) )
+			++humans;
+	}
+	if( arg.Value<ControlPacketVector>().size() != humans )
+	{
+		ProtocolError("frame size does not match the number of players");
+		return;
+	}
 
 	_ctrl = arg.Value<ControlPacketVector>();
 	_hasCtrl = true;
@@ -456,7 +549,8 @@ void TankClient::FlushDelayedControl()
 	DWORD now = timeGetTime();
 	while( !_delayedCtrl.empty() && (int) (now - _delayedCtrl.front().first) >= 0 )
 	{
-		_peer->Post(SV_POST_CONTROL, Variant(_delayedCtrl.front().second));
+		if( _peer )
+			_peer->Post(SV_POST_CONTROL, Variant(_delayedCtrl.front().second));
 		_delayedCtrl.pop_front();
 	}
 }
@@ -465,7 +559,7 @@ bool TankClient::RecvControl(ControlPacketVector &result)
 {
 	if( !_delayedCtrl.empty() )
 		FlushDelayedControl();
-	if( !_hasCtrl )
+	if( !_hasCtrl && _peer )
 	{
 		_peer->Resume();
 	}

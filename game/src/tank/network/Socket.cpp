@@ -44,9 +44,16 @@ int Socket::EnumNetworkEvents(LPWSANETWORKEVENTS lpNetworkEvents)
 	return OK;
 }
 
+void Socket::Signal()
+{
+	if( WSA_INVALID_EVENT != _event )
+		WSASetEvent(_event);
+}
+
 int Socket::Close()
 {
-	assert(INVALID_SOCKET != _socket);
+	if( INVALID_SOCKET == _socket )
+		return 0; // already closed
 
 	if( WSA_INVALID_EVENT != _event )
 	{
@@ -108,11 +115,14 @@ void Socket::Attach(SOCKET s)
 	assert(INVALID_SOCKET == _socket);
 	assert(INVALID_SOCKET != s);
 	_socket = s;
-//	BOOL on = TRUE;
-//	if( setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char*) &on, sizeof(BOOL)) )
-//	{
-//		TRACE("WARNING: setting TCP_NODELAY failed!");
-//	}
+	// Control packets are tiny and must go out at once. With Nagle's algorithm Windows holds
+	// them back until the previous ones are acknowledged, so they leave in bursts once per
+	// round trip and the lockstep game stutters on any connection with a noticeable ping.
+	BOOL on = TRUE;
+	if( setsockopt(s, IPPROTO_TCP, TCP_NODELAY, (const char*) &on, sizeof(BOOL)) )
+	{
+		TRACE("WARNING: setting TCP_NODELAY failed!");
+	}
 //	int bufsize = 0;
 //	if( setsockopt(s, SOL_SOCKET, SO_SNDBUF, (const char*) &bufsize, sizeof(int)) )
 //	{

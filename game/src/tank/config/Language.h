@@ -196,6 +196,13 @@ REFLECTION_BEGIN(LangCache)
 	VAR_STR( net_msg_connection_established, "Connection established" )
 	VAR_STR( net_msg_starting_game, "All players ready. Starting game..." )
 	VAR_STR( net_msg_auto_latency, "Network input delay: %d frames" )
+	VAR_STR( net_msg_server_full, "The server is full" )
+	VAR_STR( net_msg_game_in_progress, "The game has already started" )
+	VAR_STR( net_msg_player_left, "%s has left the game" )
+	VAR_STR( net_msg_player_timeout, "%s is not responding and has been disconnected" )
+	VAR_STR( net_msg_player_returning, "%s is returning. Synchronizing..." )
+	VAR_STR( net_msg_resync_done, "Synchronized" )
+	VAR_STR( net_msg_host_left, "The host has left the game. Press Esc to return to the menu." )
 
 
 	//

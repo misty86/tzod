@@ -10,6 +10,8 @@ static Bytef g_buffer[16384];
 DataStream::DataStream(bool serialize)
   : _serialization(serialize)
   , _entityLevel(0)
+  , _entitySizeOffset(0)
+  , _error(false)
 {
 	memset(&_z, 0, sizeof(z_stream));
 	int result;
@@ -67,12 +69,18 @@ void DataStream::Serialize(void *data, int bytes)
 	}
 	else
 	{
-		assert(_z.avail_in);
-		_z.next_out = (Bytef *) data;
-		_z.avail_out = bytes;
-		int result = inflate(&_z, Z_SYNC_FLUSH);
-		assert(Z_OK == result);
-		assert(0 == _z.avail_out);
+		// Data comes from the network: never trust it. On any error the value is zeroed,
+		// the stream is marked bad and the owner drops the connection.
+		if( !_error && bytes > 0 )
+		{
+			_z.next_out = (Bytef *) data;
+			_z.avail_out = bytes;
+			int result = _z.avail_in ? inflate(&_z, Z_SYNC_FLUSH) : Z_BUF_ERROR;
+			if( Z_OK != result || 0 != _z.avail_out )
+				_error = true;
+		}
+		if( _error )
+			memset(data, 0, bytes);
 	}
 }
 
@@ -92,8 +100,18 @@ void DataStream::EntityBegin()
 		assert(EntityProbe());
 		if( 1 == _entityLevel )
 		{
-			_z.avail_in = *(EntitySizeType *) &_buffer[0] - sizeof(EntitySizeType);
-			_z.next_in = (Bytef *) &_buffer[sizeof(EntitySizeType)];
+			EntitySizeType size = *(EntitySizeType *) &_buffer[0];
+			if( size <= sizeof(EntitySizeType) || size > _buffer.size() )
+			{
+				_error = true; // an empty entity would never be consumed
+				_z.avail_in = 0;
+				_z.next_in = NULL;
+			}
+			else
+			{
+				_z.avail_in = size - sizeof(EntitySizeType);
+				_z.next_in = (Bytef *) &_buffer[sizeof(EntitySizeType)];
+			}
 		}
 	}
 }
@@ -121,8 +139,22 @@ void DataStream::EntityEnd()
 		}
 		else
 		{
-			assert(0 == _z.avail_in);
-			_buffer.erase(_buffer.begin(), _buffer.begin() + *(EntitySizeType *) &_buffer[0]);
+			if( !_error && 0 != _z.avail_in )
+			{
+				// whatever is left must be the empty block of the sender's Z_SYNC_FLUSH
+				Bytef dummy;
+				_z.next_out = &dummy;
+				_z.avail_out = 1;
+				int result = inflate(&_z, Z_SYNC_FLUSH);
+				if( (Z_OK != result && Z_BUF_ERROR != result) || 0 == _z.avail_out || 0 != _z.avail_in )
+					_error = true; // the entity is longer than its contents
+			}
+			if( _error )
+				_buffer.clear();
+			else
+				_buffer.erase(_buffer.begin(), _buffer.begin() + *(EntitySizeType *) &_buffer[0]);
+			_z.avail_in = 0;
+			_z.next_in = NULL;
 		}
 	}
 }
@@ -132,11 +164,13 @@ bool DataStream::EntityProbe() const
 	assert(!_serialization);
 	if( 0 == _entityLevel )
 	{
-		if( _buffer.size() < sizeof(EntitySizeType) )
+		if( _error || _buffer.size() < sizeof(EntitySizeType) )
 		{
 			return false;
 		}
-		return _buffer.size() >= *(EntitySizeType *) &_buffer[0];
+		EntitySizeType size = *(EntitySizeType *) &_buffer[0];
+		// a bad size is reported as a complete entity so that EntityBegin flags the error
+		return size <= sizeof(EntitySizeType) || _buffer.size() >= size;
 	}
 	return true;
 }
@@ -152,34 +186,28 @@ int DataStream::Send(SOCKET s, size_t *outSent)
 	assert(0 == _entityLevel);
 
 	size_t sent = 0;
+	int err = 0;
 
-	if( !_buffer.empty() )
+	while( sent < _buffer.size() )
 	{
-		do
+		int result = send(s, &_buffer.front() + sent, _buffer.size() - sent, 0);
+		if( SOCKET_ERROR == result )
 		{
-			int result = send(s, &_buffer.front() + sent, _buffer.size() - sent, 0);
-			if( SOCKET_ERROR == result )
-			{
-				return WSAGetLastError();
-			}
-			else
-			{
-				assert(result > 0);
-				sent += result;
-			}
-		} while( sent < _buffer.size() );
-
-		// remove sent bytes
-		assert(sent <= _buffer.size());
-		_buffer.erase(_buffer.begin(), _buffer.begin() + sent);
+			err = WSAGetLastError();
+			break;
+		}
+		sent += result;
 	}
+
+	// remove the sent bytes even after a partial send, otherwise they would be sent twice
+	_buffer.erase(_buffer.begin(), _buffer.begin() + sent);
 
 	if( outSent )
 	{
 		*outSent = sent;
 	}
 
-	return 0;
+	return err;
 }
 
 int DataStream::Recv(SOCKET s)
@@ -189,15 +217,19 @@ int DataStream::Recv(SOCKET s)
 
 	u_long pending = 0;
 	if( ioctlsocket(s, FIONREAD, &pending) )
-		return -1;
+		return RECV_ERROR;
 
 	if( 0 == pending )
-		return 0;
+		pending = 1024; // recv tells a graceful close (0) from a spurious FD_READ (WSAEWOULDBLOCK)
 
 	size_t offset = _buffer.size();
 	_buffer.resize(_buffer.size() + pending);
 
-	return recv(s, &_buffer[offset], pending, 0);
+	int result = recv(s, &_buffer[offset], pending, 0);
+	_buffer.resize(offset + (result > 0 ? result : 0));
+	if( SOCKET_ERROR == result )
+		return WSAEWOULDBLOCK == WSAGetLastError() ? RECV_WOULDBLOCK : RECV_ERROR;
+	return result;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -247,9 +279,15 @@ void Variant::Clear()
 
 Variant& Variant::operator = (const Variant &src)
 {
-	Clear();
-	_data = _types[src._type].ctor(src._data);
-	_type = src._type;
+	if( this != &src )
+	{
+		Clear();
+		if( src._data )
+		{
+			_data = _types[src._type].ctor(src._data);
+			_type = src._type;
+		}
+	}
 	return *this;
 }
 

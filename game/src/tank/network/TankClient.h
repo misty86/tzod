@@ -35,6 +35,19 @@ public:
 	bool _gameStarted;
 
 	void OnDisconnect(Peer *, int err);
+	void ProtocolError(const char *what); // drops the connection after malformed data from the server
+	bool _hostLeft;
+
+	// the server's limits are applied to the config for the time of the game only
+	struct SavedConf
+	{
+		bool valid;
+		int timelimit;
+		int fraglimit;
+		float fps;
+		bool nightmode;
+	} _savedConf;
+	void RestoreConf();
 
 public:
 	int _latency;

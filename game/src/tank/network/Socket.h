@@ -17,6 +17,7 @@ public:
 	int Close();
 
 	void SetCallback(Delegate<void()> callback);
+	void Signal(); // makes the callback run on the next main loop iteration
 
 	operator SOCKET () const { return _socket; }
 	void Attach(SOCKET s);

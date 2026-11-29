@@ -44,10 +44,13 @@ public:
 	void Pause();
 	void Resume();
 
+	bool IsClosed() const { return _closed || _disconnected; }
+
 private:
 	void OnSocketEvent();
 	void ProcessInput();
 	bool TrySend();
+	void Disconnect(int err);
 
 	Socket _socket;
 
@@ -73,6 +76,9 @@ private:
 	size_t _sentRecent;
 	bool _paused;
 	bool _readyToSend;
+	bool _closed;        // Close() was called; nothing is sent or dispatched any more
+	bool _disconnected;  // eventDisconnect has fired
+	int  _sendError;     // a send failed; reported from the next OnSocketEvent
 };
 
 // end of file

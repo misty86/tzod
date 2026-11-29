@@ -261,7 +261,8 @@ bool Desktop::OnRawChar(int c)
 		break;
 
 	case VK_F5:
-		g_level->SetEditorMode(!g_level->GetEditorMode());
+		if( !g_client ) // editing the map in a network game would stop and desynchronize every peer
+			g_level->SetEditorMode(!g_level->GetEditorMode());
 		break;
 
 	case VK_F8:
@@ -301,7 +302,7 @@ void Desktop::OnChangeShowFps()
 
 void Desktop::OnChangeShowTime()
 {
-	_fps->SetVisible(g_conf.ui_showfps.Get());
+	_time->SetVisible(g_conf.ui_showtime.Get());
 }
 
 void Desktop::OnCommand(const string_t &cmd)

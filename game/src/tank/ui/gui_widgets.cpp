@@ -51,6 +51,9 @@ void FpsCounter::OnTimeStep(float dt)
 			if( *it < min ) min = *it;
 		}
 		avr /= (float) _dts.size();
+		min = __max(min, 1e-4f); // dt can be 0, 1/dt is converted to int below
+		avr = __max(avr, 1e-4f);
+		max = __max(max, 1e-4f);
 
 		char s [1024];
 		char s1[256];
@@ -67,18 +70,18 @@ void FpsCounter::OnTimeStep(float dt)
 			g_level->ts_fixed.size(),
 			g_level->ts_floating.size()
 		);
-		strcat(s, s1);
+		strncat_s(s, _countof(s), s1, _TRUNCATE);
 
 #ifndef NDEBUG
 		wsprintf(s1, "; %4dgarbage", g_level->_garbage.size());
-		strcat(s, s1);
+		strncat_s(s, _countof(s), s1, _TRUNCATE);
 #endif
 
 
 		if( g_server )
 		{
-			strcat(s, "\nsv - ");
-			strcat(s, g_server->GetStats().c_str());
+			strncat_s(s, _countof(s), "\nsv - ", _TRUNCATE);
+			strncat_s(s, _countof(s), g_server->GetStats().c_str(), _TRUNCATE);
 		}
 
 		// network statistics
@@ -88,7 +91,7 @@ void FpsCounter::OnTimeStep(float dt)
 			g_client->GetStatistics(&ns);
 			sprintf_s(s1, "\nsent:%uk; recv:%uk pending:%u timebuf:%f", 
 				ns.bytesSent>>10, ns.bytesRecv>>10, ns.bytesPending, g_level->_timeBuffer);
-			strcat(s, s1);
+			strncat_s(s, _countof(s), s1, _TRUNCATE);
 
 
 			if( _dts_net.empty() )

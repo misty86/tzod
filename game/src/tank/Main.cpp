@@ -544,6 +544,7 @@ DWORD ZodApp::GetIdleTimeout()
 void ZodApp::Idle()
 {
 	_frameStart = timeGetTime();
+	UpdateNetwork();
 	_inputMgr->InquireInputDevices();
 	if( g_cmdline.autoDrive )
 		g_env.envInputs._keys[DIK_W] = true;
@@ -568,8 +569,8 @@ void ZodApp::Idle()
 
 void ZodApp::Post()
 {
-//	SAFE_DELETE(g_client);
-//	SAFE_DELETE(g_server);
+	DestroyNetworkGame();
+	UpdateNetwork();
 
 	if( g_level ) g_level->Clear();
 

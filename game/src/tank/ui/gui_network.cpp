@@ -245,6 +245,7 @@ void CreateServerDlg::OnCloseChild(int result)
 ConnectDlg::ConnectDlg(Window *parent, const char *autoConnect)
   : Dialog(parent, 512, 384)
   , _auto(NULL != autoConnect)
+  , _bound(false)
 {
 	PauseGame(true);
 
@@ -280,7 +281,29 @@ ConnectDlg::ConnectDlg(Window *parent, const char *autoConnect)
 
 ConnectDlg::~ConnectDlg()
 {
+	Unbind();
 	PauseGame(false);
+}
+
+void ConnectDlg::Unbind()
+{
+	if( _bound && g_client )
+	{
+		g_client->eventConnected.clear();
+		g_client->eventErrorMessage.clear();
+		g_client->eventTextMessage.clear();
+	}
+	_bound = false;
+}
+
+bool ConnectDlg::OnRawChar(int c)
+{
+	if( VK_ESCAPE == c )
+	{
+		OnCancel(); // Dialog would just close and leave the connection running
+		return true;
+	}
+	return Dialog::OnRawChar(c);
 }
 
 void ConnectDlg::OnOK()
@@ -299,16 +322,17 @@ void ConnectDlg::OnOK()
 	g_client->eventConnected.bind(&ConnectDlg::OnConnected, this);
 	g_client->eventErrorMessage.bind(&ConnectDlg::OnError, this);
 	g_client->eventTextMessage.bind(&ConnectDlg::OnMessage, this);
+	_bound = true;
 	g_client->Connect(_name->GetText());
 }
 
 void ConnectDlg::OnCancel()
 {
-	if( g_server )
+	if( g_client || g_server )
 	{
+		Unbind();
 		g_level->Clear();
-		SAFE_DELETE(g_client);
-		SAFE_DELETE(g_server);
+		DestroyNetworkGame();
 	}
 
 	Close(_resultCancel);
@@ -320,6 +344,7 @@ void ConnectDlg::OnConnected()
 	{
 		g_conf.cl_server.Set(_name->GetText());
 	}
+	Unbind(); // the lobby takes over the client events
 	(new WaitingForPlayersDlg(GetParent()))->eventClose = eventClose;
 	Close(-1); // close with any code except ok and cancel
 }
@@ -333,8 +358,8 @@ void ConnectDlg::OnError(const std::string &msg)
 		_btnOK->SetEnabled(true);
 		_name->SetEnabled(true);
 	}
-	SAFE_DELETE(g_client);
-	SAFE_DELETE(g_server);
+	Unbind();
+	DestroyNetworkGame();
 }
 
 void ConnectDlg::OnMessage(const std::string &msg)
@@ -575,7 +600,7 @@ void WaitingForPlayersDlg::OnCloseProfileDlg(int result)
 	_btnProfile->SetEnabled(true);
 	_btnOK->SetEnabled(true);
 
-	if( _resultOK == result )
+	if( _resultOK == result && g_client )
 	{
 		g_client->SendPlayerInfo(GetPlayerDescFromConf(g_conf.cl_playerinfo));
 	}
@@ -585,7 +610,8 @@ void WaitingForPlayersDlg::OnChangeProfileClick()
 {
 	_btnProfile->SetEnabled(false);
 	_btnOK->SetEnabled(false);
-	EditPlayerDlg *dlg = new EditPlayerDlg(GetParent(), g_conf.cl_playerinfo->GetRoot());
+	// a child of the lobby: it goes away together with the lobby and never calls back into a closed one
+	EditPlayerDlg *dlg = new EditPlayerDlg(this, g_conf.cl_playerinfo->GetRoot());
 	dlg->eventClose = std::bind(&WaitingForPlayersDlg::OnCloseProfileDlg, this, _1);
 }
 
@@ -608,7 +634,7 @@ void WaitingForPlayersDlg::OnAddBotClick()
 
 void WaitingForPlayersDlg::OnAddBotClose(int result)
 {
-	if( _resultOK == result )
+	if( _resultOK == result && g_client )
 	{
 		BotDesc bd;
 		bd.pd = GetPlayerDescFromConf(g_conf.ui_netbotinfo);
@@ -619,16 +645,34 @@ void WaitingForPlayersDlg::OnAddBotClose(int result)
 
 void WaitingForPlayersDlg::OnOK()
 {
-	g_client->SendPlayerReady(true);
+	if( g_client )
+		g_client->SendPlayerReady(true);
 }
 
 void WaitingForPlayersDlg::OnCancel()
 {
+	if( g_client )
+	{
+		g_client->eventErrorMessage.clear();
+		g_client->eventTextMessage.clear();
+		g_client->eventPlayerReady.clear();
+		g_client->eventPlayersUpdate.clear();
+		g_client->eventStartGame.clear();
+	}
 	g_level->Clear();
-	SAFE_DELETE(g_client);
-	SAFE_DELETE(g_server);
+	DestroyNetworkGame();
 
 	Close(_resultCancel);
+}
+
+bool WaitingForPlayersDlg::OnRawChar(int c)
+{
+	if( VK_ESCAPE == c )
+	{
+		OnCancel(); // Dialog would just close and leave the connection running
+		return true;
+	}
+	return Dialog::OnRawChar(c);
 }
 
 void WaitingForPlayersDlg::OnSendMessage(const string_t &msg)
@@ -641,6 +685,7 @@ void WaitingForPlayersDlg::OnSendMessage(const string_t &msg)
 //			g_client->SendDataToServer(DataWrap(t, DBTYPE_PING));
 //		}
 //		else
+		if( g_client )
 		{
 			g_client->SendTextMessage(msg);
 		}
@@ -662,24 +707,21 @@ void WaitingForPlayersDlg::OnMessage(const std::string &msg)
 
 void WaitingForPlayersDlg::OnPlayerReady(unsigned short id, bool ready)
 {
-	assert(g_level);
-	int count = g_level->GetList(LIST_players).size();
-	assert(_players->GetData()->GetItemCount() <= count); // count includes bots
+	if( ready )
+		_readyIds.insert(id);
+	else
+		_readyIds.erase(id);
 
+	int count = _players->GetData()->GetItemCount();
 	for( int index = 0; index < count; ++index )
 	{
 		GC_Player *player = (GC_Player *) _players->GetData()->GetItemData(index);
-		assert(player);
-		assert(!player->IsKilled());
-		assert(0 != player->GetNetworkID());
-
-		if( player->GetNetworkID() == id )
+		if( player && player->GetNetworkID() == id )
 		{
 			_players->GetData()->SetItemText(index, 3, ready ? g_lang.net_chatroom_player_ready.Get() : "");
 			return;
 		}
 	}
-	assert(false);
 }
 
 void WaitingForPlayersDlg::OnPlayersUpdate()
@@ -722,6 +764,9 @@ void WaitingForPlayersDlg::OnPlayersUpdate()
 			std::ostringstream tmp;
 			tmp << g_lang.net_chatroom_team.Get() << player->GetTeam();
 			_players->GetData()->SetItemText(index, 2, tmp.str());
+
+			if( _readyIds.count(player->GetNetworkID()) )
+				_players->GetData()->SetItemText(index, 3, g_lang.net_chatroom_player_ready.Get());
 		}
 
 //		_buf->printf(g_lang.net_chatroom_player_x_disconnected.Get().c_str(), player->GetNick().c_str());

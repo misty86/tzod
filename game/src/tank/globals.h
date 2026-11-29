@@ -41,6 +41,12 @@ extern UI::LayoutManager  *g_gui;
 extern Level           *g_level;
 extern TankServer      *g_server;
 extern TankClient      *g_client;
+
+// Closes the network game (g_client and g_server). Safe to call from network callbacks:
+// the objects are only shut down here and deleted by the next UpdateNetwork().
+void DestroyNetworkGame();
+// Called by the main loop outside of any network callback.
+void UpdateNetwork();
 extern AppBase         *g_app;
 
 extern SafePtr<MusicPlayer>     g_music;

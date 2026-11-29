@@ -16,11 +16,11 @@ public:
 	ControlPacket       ctrl;
 	PlayerDesc          desc;
 	int                 svlatency;
-	float               clboost;
 	BitCounter<128>     leading;
 	bool                descValid;
 	bool                ctrlValid;
 	bool                ready;
+	bool                dead;       // disconnected; removed by TankServer::Update
 
 	PeerServer(SOCKET s_);
 };
@@ -37,13 +37,15 @@ class TankServer
 
 	typedef std::list<SafePtr<PeerServer> >  PeerList;
 	PeerList _clients;
+	PeerList _dead;           // disconnected peers waiting for Update()
 
 	typedef std::pair<int, Variant> PostType;
 	std::vector<PostType> _players; // including bots
 
 	int _connectedCount;
 	int _frameReadyCount;     // how much clients have ctrl data in buffer
-
+	bool _gameStarted;
+	bool _shutDown;
 
 	Socket _socketListen;
 
@@ -58,6 +60,9 @@ class TankServer
 
 	void OnListenerEvent();
 	void OnDisconnect(Peer *who, int err);
+	void RemoveClient(const SafePtr<PeerServer> &who);
+	void Reject(PeerServer *who, const std::string &reason);
+	void CheckAllReady();
 
 	void BroadcastTextMessage(const std::string &msg);
 
@@ -71,6 +76,12 @@ class TankServer
 public:
 	TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announcer);
 	~TankServer(void);
+
+	// closes all connections; safe to call from inside a network callback
+	void ShutDown();
+
+	// called once per main loop iteration outside of any network callback
+	void Update();
 
 	std::string GetStats() const;
 };
