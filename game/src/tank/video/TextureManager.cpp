@@ -223,7 +223,7 @@ int TextureManager::LoadPackage(const string_t &packageName, const SafePtr<FS::M
 
 			// get a file name; load
 			lua_getfield(L, -1, "file");
-			std::string f = lua_tostring(L, -1);
+			std::string f = lua_tostring(L, -1) ? lua_tostring(L, -1) : ""; // an empty name fails to load below
 			lua_pop(L, 1); // pop result of lua_getfield
 
 			try
@@ -365,6 +365,11 @@ int TextureManager::LoadDirectory(const string_t &dirName, const string_t &texPr
 
 	for( std::set<string_t>::iterator it = files.begin(); it != files.end(); ++it )
 	{
+		string_t texName = texPrefix + *it;
+		texName.erase(texName.length() - 4); // cut out the file extension
+		if( _mapName_to_Index.end() != _mapName_to_Index.find(texName) )
+			continue; // already loaded; checked before the upload, which would stay on the GPU unused
+
 		TexDescIterator td;
 		string_t f = dirName + TEXT("/") + *it;
 		try
@@ -376,9 +381,6 @@ int TextureManager::LoadDirectory(const string_t &dirName, const string_t &texPr
 			TRACE("WARNING: could not load texture '%s' - %s", f.c_str(), e.what());
 			continue;
 		}
-
-		string_t texName = texPrefix + *it;
-		texName.erase(texName.length() - 4); // cut out the file extension
 
 		LogicalTexture tex;
 		tex.dev_texture = td->id;
@@ -397,8 +399,6 @@ int TextureManager::LoadDirectory(const string_t &dirName, const string_t &texPr
 		FRECT frame = {0,0,1,1};
 		tex.uvFrames.push_back(frame);
 		//---------------------
-		if( _mapName_to_Index.end() != _mapName_to_Index.find(texName) )
-			continue; // текстура с таким именем уже есть. пропускаем.
 		_mapName_to_Index[texName] = _logicalTextures.size();
 		_logicalTextures.push_back(tex);
 		td->refCount++;
@@ -691,7 +691,12 @@ void TextureManager::DrawBitmapText(float sx, float sy, size_t tex, SpriteColor 
 			continue;
 		}
 
-		const FRECT &rt = lt.uvFrames[(unsigned char) *tmp - 32];
+		size_t frameIndex = (unsigned char) *tmp - 32;
+		if( frameIndex >= lt.uvFrames.size() )
+		{
+			continue; // the font has no such character (nicknames come from the network)
+		}
+		const FRECT &rt = lt.uvFrames[frameIndex];
 		float x = x0 + (float) ((count++) * (lt.pxFrameWidth - 1));
 		float y = y0 + (float) (line * lt.pxFrameHeight);
 

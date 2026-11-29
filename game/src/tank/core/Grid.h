@@ -58,7 +58,7 @@ public:
 	void OverlapPoint(PtrList<T> &receive, const vec2d &pt)
 	{
 		int xmin = __min(__max(int(floorf(pt.x - 0.5f)), 0), g_level->_locationsX-1);
-		int ymin = __min(__max(int(floorf(pt.y - 0.5f)), 0), g_level->_locationsX-1);
+		int ymin = __min(__max(int(floorf(pt.y - 0.5f)), 0), g_level->_locationsY-1);
 		int xmax = __min(__max(int(floorf(pt.x + 0.5f)), 0), g_level->_locationsX-1);
 		int ymax = __min(__max(int(floorf(pt.y + 0.5f)), 0), g_level->_locationsY-1);
 

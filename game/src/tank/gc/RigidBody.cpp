@@ -826,7 +826,7 @@ void GC_Wall::Serialize(SaveFile &f)
 				break;
 			}
 			g_level->_field(x, y).RemoveObject(this);
-			if( 0 == x || 0 == y || g_level->_field.GetX() - 1 == x || g_level->_field.GetX() - 1 == y )
+			if( 0 == x || 0 == y || g_level->_field.GetX() - 1 == x || g_level->_field.GetY() - 1 == y )
 			{
 				g_level->_field(x, y)._prop = 0xFF;
 			}
@@ -953,7 +953,7 @@ void GC_Wall::SetCorner(unsigned int index) // 0 means normal view
 			break;
 		}
 		g_level->_field(x, y).RemoveObject(this);
-		if( 0 == x || 0 == y || g_level->_field.GetX() - 1 == x || g_level->_field.GetX() - 1 == y )
+		if( 0 == x || 0 == y || g_level->_field.GetX() - 1 == x || g_level->_field.GetY() - 1 == y )
 		{
 			g_level->_field(x, y)._prop = 0xFF;
 		}

@@ -918,7 +918,7 @@ void GC_FireSpark::TimeStepFixed(float dt)
 	}
 	else
 	{
-		SafePtr<GC_FireSpark> refHolder;
+		SafePtr<GC_FireSpark> refHolder(this); // the step below may kill the spark and free it
 
 		// this moves the particle by velocity*dt
 		GC_Projectile::TimeStepFixed(dt);

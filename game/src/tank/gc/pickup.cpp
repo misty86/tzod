@@ -567,7 +567,9 @@ AIPRIORITY GC_pu_Shock::GetPriority(GC_Vehicle *veh)
 	GC_Vehicle *tmp = FindNearVehicle(veh);
 	if( !tmp ) return AIP_NOTREQUIRED;
 
-	if( tmp->GetOwner()->GetTeam() == veh->GetOwner()->GetTeam() && 0 != tmp->GetOwner()->GetTeam() )
+	// a vehicle placed on the map has no player
+	if( tmp->GetOwner() && veh->GetOwner() &&
+	    tmp->GetOwner()->GetTeam() == veh->GetOwner()->GetTeam() && 0 != tmp->GetOwner()->GetTeam() )
 	{
 		return AIP_NOTREQUIRED;
 	}

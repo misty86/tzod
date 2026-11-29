@@ -471,6 +471,8 @@ static int luaT_music(lua_State *L)
 	{
 		try
 		{
+			// the old player's destructor resets the volume handler, so it must go first
+			g_music = NULL;
 			g_music = SafePtr<MusicPlayer>(new MusicPlayer());
 			if( g_music->Load(g_fs->GetFileSystem(DIR_MUSIC)->Open(filename)->QueryMap()) )
 			{

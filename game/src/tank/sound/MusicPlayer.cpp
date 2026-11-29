@@ -67,6 +67,7 @@ bool MusicPlayer::Fill(bool firstHalf)
 	unsigned int nBytesReadSoFar  = 0; // keep track of how many bytes we have read so far
 	long nBytesReadThisTime       = 1; // keep track of how many bytes we read per ov_read invokation (1 to ensure that while loop is entered below)
 	int nBitStream                = 0; // used to specify logical bitstream 0
+	int emptyReads                = 0; // an empty or broken file must not loop forever
 
 	// decode vorbis file into buffer half (continue as long as the buffer hasn't been filled with something (=sound/silence)
 	while( nBytesReadSoFar < _bufHalfSize )
@@ -81,18 +82,27 @@ bool MusicPlayer::Fill(bool firstHalf)
 			&nBitStream
 		);
 
+		if( OV_HOLE == nBytesReadThisTime )
+		{
+			continue; // a gap in the data; the stream recovers by itself
+		}
+
 		//new position corresponds to the amount of data we just read
-		nBytesReadSoFar += nBytesReadThisTime;
+		if( nBytesReadThisTime > 0 )
+		{
+			nBytesReadSoFar += nBytesReadThisTime;
+			emptyReads = 0;
+		}
 
 
 		//
 		// do special processing if we have reached end of the OGG file
 		//
 
-		if( 0 == nBytesReadThisTime )
+		if( nBytesReadThisTime <= 0 )
 		{
 			// if looping we fill start of OGG, otherwise fill with silence
-			if( _looping )
+			if( _looping && nBytesReadThisTime == 0 && ++emptyReads < 2 )
 			{
 				// seek back to beginning of file
 				ov_time_seek(&_vorbisFile, 0);
@@ -120,7 +130,8 @@ bool MusicPlayer::Fill(bool firstHalf)
 size_t MusicPlayer::read_func(void *ptr, size_t size, size_t nmemb, void *datasource)
 {
 	State *s = (State *) datasource;
-	assert(s->ptr <= s->file->GetSize());
+	if( s->ptr >= s->file->GetSize() )
+		return 0;
 	size_t rd = __min(s->file->GetSize() - s->ptr, size*nmemb);
 	memcpy(ptr, s->file->GetData() + s->ptr, rd);
 	s->ptr += rd;
@@ -130,18 +141,25 @@ size_t MusicPlayer::read_func(void *ptr, size_t size, size_t nmemb, void *dataso
 int MusicPlayer::seek_func(void *datasource, ogg_int64_t offset, int whence)
 {
 	State *s = (State *) datasource;
+	ogg_int64_t pos;
 	switch( whence )
 	{
 	case SEEK_CUR:
-		s->ptr += offset;
+		pos = (ogg_int64_t) s->ptr + offset;
 		break;
 	case SEEK_END:
-		s->ptr = s->file->GetSize() - offset;
+		pos = (ogg_int64_t) s->file->GetSize() + offset; // the offset is negative
 		break;
 	case SEEK_SET:
-		s->ptr = offset;
+		pos = offset;
+		break;
+	default:
+		return -1;
 	}
-	return 0; // TODO: validate input
+	if( pos < 0 || pos > (ogg_int64_t) s->file->GetSize() )
+		return -1;
+	s->ptr = (size_t) pos;
+	return 0;
 }
 
 long MusicPlayer::tell_func(void *datasource)
@@ -152,6 +170,9 @@ long MusicPlayer::tell_func(void *datasource)
 bool MusicPlayer::Load(SafePtr<FS::MemMap> file)
 {
 	Cleanup();
+
+	if( !g_soundManager )
+		return false; // no sound device
 
 	_state.file = file; // hold reference to file
 	_state.ptr = 0;
@@ -187,6 +208,7 @@ bool MusicPlayer::Load(SafePtr<FS::MemMap> file)
 	wf.cbSize           = 0;   // no extra info
 
 	_bufHalfSize = __min(10000, __max(100, g_conf.s_buffer.GetInt())) * wf.nAvgBytesPerSec / 2000;
+	_bufHalfSize -= _bufHalfSize % wf.nBlockAlign; // whole samples in each half
 
 	DSBUFFERDESC desc = {0};
 	desc.dwSize         = sizeof(DSBUFFERDESC);
@@ -219,7 +241,8 @@ bool MusicPlayer::Load(SafePtr<FS::MemMap> file)
 
 void MusicPlayer::Play(bool looping)
 {
-	_buffer->Play(0, 0, DSBPLAY_LOOPING);
+	if( _buffer )
+		_buffer->Play(0, 0, DSBPLAY_LOOPING);
 }
 
 void MusicPlayer::HandleBufferFilling()

@@ -576,6 +576,13 @@ GC_HealthDaemon::~GC_HealthDaemon()
 
 void GC_HealthDaemon::Kill()
 {
+	// The victim's notification list holds a reference to us. Walls and turrets rarely send
+	// notifications, so without this every burnt-out fire stayed allocated until the wall died.
+	if( _victim && !_victim->IsKilled() )
+	{
+		_victim->Unsubscribe(NOTIFY_ACTOR_MOVE, this, (NOTIFYPROC) &GC_HealthDaemon::OnVictimMove);
+		_victim->Unsubscribe(NOTIFY_OBJECT_KILL, this, (NOTIFYPROC) &GC_HealthDaemon::OnVictimKill);
+	}
 	_victim = NULL;
 	_owner  = NULL;
 	GC_2dSprite::Kill();

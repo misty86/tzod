@@ -104,8 +104,9 @@ public:
 class CWaveFile
 {
 public:
+    WAVEFORMATEX  _wfx;         // own copy, the caller's one lives on the stack
     WAVEFORMATEX* _pwfx;        // Pointer to WAVEFORMATEX structure
-    BYTE*         _pbData;
+    BYTE*         _pbData;      // the caller's buffer: valid only while the sound is being created
     BYTE*         _pbDataCur;
     ULONG         _ulDataSize;
 
@@ -117,6 +118,7 @@ public:
     HRESULT Read( BYTE* pBuffer, DWORD dwSizeToRead, DWORD* pdwSizeRead );
 
     HRESULT ResetFile();
+    void ForgetData() { _pbData = _pbDataCur = NULL; } // a lost buffer then stays silent instead of reading freed memory
 };
 
 

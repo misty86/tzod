@@ -260,6 +260,7 @@ public:
 	int  _ctrlSentCount;
 
 	// automatic cl_latency: seconds spent waiting for packets / seconds with spare packets / cooldown after a change
+	int   _netLatency; // control packets kept in flight; cl_latency is only the starting value
 	float _autoLatencyStarve;
 	float _autoLatencyIdle;
 	float _autoLatencyHold;

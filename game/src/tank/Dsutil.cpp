@@ -196,6 +196,7 @@ HRESULT CSoundManager::CreateFromMemory( CSound** ppSound,
         return E_INVALIDARG;
 
     apDSBuffer = new LPDIRECTSOUNDBUFFER[dwNumBuffers];
+    ZeroMemory(apDSBuffer, sizeof(LPDIRECTSOUNDBUFFER) * dwNumBuffers);
     pWaveFile = new CWaveFile();
     pWaveFile->OpenFromMemory( pbData,ulDataSize, pwfx );
 
@@ -231,14 +232,20 @@ HRESULT CSoundManager::CreateFromMemory( CSound** ppSound,
 
     // Create the sound
     *ppSound = new CSound( apDSBuffer, dwDSBufferSize, dwNumBuffers, pWaveFile );
+    pWaveFile->ForgetData(); // pbData belongs to the caller and is freed right after this call
 
-    SAFE_DELETE( apDSBuffer );
+    delete[] apDSBuffer;
     return S_OK;
 
 LFail:
     // Cleanup
-
-    SAFE_DELETE( apDSBuffer );
+    for( i = 0; i < dwNumBuffers; i++ )
+    {
+        if( apDSBuffer[i] )
+            apDSBuffer[i]->Release();
+    }
+    delete[] apDSBuffer;
+    delete pWaveFile;
     return hr;
 }
 
@@ -396,13 +403,16 @@ HRESULT CSound::RestoreBuffer( LPDIRECTSOUNDBUFFER pDSB, BOOL* pbWasRestored )
         // DirectSound may not be giving us control yet, so
         // the restoring the buffer may fail.
         // If it does, sleep until DirectSound gives us control.
-        do
+        // a bounded number of attempts: the original loop spun forever on any other error
+        for( int attempt = 0; attempt < 10; ++attempt )
         {
             hr = pDSB->Restore();
-            if( hr == DSERR_BUFFERLOST )
-                Sleep( 10 );
+            if( DSERR_BUFFERLOST != hr )
+                break;
+            Sleep( 10 );
         }
-        while( hr = pDSB->Restore() );
+        if( FAILED(hr) )
+            return hr;
 
         if( pbWasRestored != NULL )
             *pbWasRestored = TRUE;
@@ -573,13 +583,19 @@ HRESULT CSound::Reset()
 //-----------------------------------------------------------------------------
 CWaveFile::CWaveFile()
 {
-    _pwfx    = NULL;
+    ZeroMemory(&_wfx, sizeof(_wfx));
+    _pwfx       = NULL;
+    _pbData     = NULL;
+    _pbDataCur  = NULL;
+    _ulDataSize = 0;
 }
 
 
 HRESULT CWaveFile::OpenFromMemory( BYTE* pbData, ULONG ulDataSize, WAVEFORMATEX* pwfx )
 {
-    _pwfx       = pwfx;
+    _wfx        = *pwfx;
+    _wfx.cbSize = 0;
+    _pwfx       = &_wfx;
     _ulDataSize = ulDataSize;
     _pbData     = pbData;
     _pbDataCur  = _pbData;

@@ -159,7 +159,9 @@ void GC_Camera::UpdateLayout()
 		int w = g_render->GetWidth();
 		int h = g_render->GetHeight();
 
-		switch( camCount )
+		// more cameras than MAX_HUMANS (possible from scripts) share the last layout
+		size_t layoutCount = __min(camCount, (size_t) MAX_HUMANS);
+		switch( layoutCount )
 		{
 		case 1:
 			SetRect(&viewports[0], 0, 0, w, h );
@@ -189,7 +191,8 @@ void GC_Camera::UpdateLayout()
 		{
 			if( !pCamera->IsKilled() )
 			{
-				pCamera->_viewport = viewports[count++];
+				pCamera->_viewport = viewports[count < layoutCount ? count : layoutCount - 1];
+				++count;
 				pCamera->_zoom     = zoom;
 			}
 		}

@@ -30,6 +30,7 @@ private:
 
 protected:
 	bool          _freezed;
+	bool          _silentOneShot; // PLAY() without a sound device: removed on the next frame
 	enumSoundMode _mode;
 	void SetMode(enumSoundMode mode);
 

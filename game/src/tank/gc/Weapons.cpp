@@ -98,7 +98,7 @@ AIPRIORITY GC_Weapon::GetPriority(GC_Vehicle *veh)
 			return AIP_NOTREQUIRED;
 	}
 
-	return AIP_WEAPON_NORMAL + _advanced ? AIP_WEAPON_ADVANCED : AIP_NOTREQUIRED;
+	return AIP_WEAPON_NORMAL + (_advanced ? AIP_WEAPON_ADVANCED : AIP_NOTREQUIRED);
 }
 
 void GC_Weapon::Attach(GC_Actor *actor)
@@ -1621,10 +1621,12 @@ void GC_Weap_Zippo::TimeStepFixed(float dt)
 
 				GC_FireSpark *tmp = new GC_FireSpark(GetPos() + a * 18.0f, 
 					vvel + a * SPEED_FIRE, GetCarrier(), GetCarrier()->GetOwner(), _advanced);
-				tmp->TimeStepFixed(_timeShot);
+				// configure the spark before its first step: the step may hit something,
+				// kill the spark and free it
 				tmp->SetLifeTime(_timeFire);
 				tmp->SetHealOwner(_advanced);
 				tmp->SetSetFire(true);
+				tmp->TimeStepFixed(_timeShot);
 			}
 		}
 		else

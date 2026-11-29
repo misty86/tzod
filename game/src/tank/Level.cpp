@@ -100,6 +100,11 @@ void FieldCell::RemoveObject(GC_RigidBodyStatic *object)
 	assert(object);
 	assert(_objCount > 0);
 
+	if( std::find(_ppObjects, _ppObjects + _objCount, object) == _ppObjects + _objCount )
+	{
+		return; // not in this cell
+	}
+
 	if( 1 == _objCount )
 	{
 		assert(object == _ppObjects[0]);
@@ -268,6 +273,7 @@ Level::Level()
   , _frozen(false)
   , _safeMode(true)
   , _ctrlSentCount(0)
+  , _netLatency(0)
   , _autoLatencyStarve(0)
   , _autoLatencyIdle(0)
   , _autoLatencyHold(0)
@@ -359,6 +365,7 @@ void Level::Clear()
 	_ctrlSentCount = 0;
 	_time = 0;
 	_timeBuffer = 0;
+	_netLatency = __max(0, g_conf.cl_latency.GetInt());
 	_autoLatencyStarve = 0;
 	_autoLatencyIdle = 0;
 	_autoLatencyHold = 0;
@@ -385,7 +392,8 @@ void Level::Clear()
 
 void Level::HitLimit()
 {
-	assert(!_limitHit);
+	if( _limitHit )
+		return; // the frag limit and the time limit can be reached in the same frame
 //	PauseLocal(true);
 	_limitHit = true;
 	PLAY(SND_Limit, vec2d(0,0));
@@ -616,7 +624,11 @@ void Level::Serialize(const char *fileName)
 {
 	assert(IsSafeMode());
 
-	PauseGame(true); // FIXME: exception safety
+	struct PauseGuard // the game is unpaused even when saving throws
+	{
+		PauseGuard() { PauseGame(true); }
+		~PauseGuard() { PauseGame(false); }
+	} pauseGuard;
 
 	TRACE("Saving game to file '%s'...", fileName);
 
@@ -624,7 +636,7 @@ void Level::Serialize(const char *fileName)
 	SaveFile f(stream, false);
 
 	SaveHeader sh = {0};
-	strcpy(sh.theme, _infoTheme.c_str());
+	strncpy(sh.theme, _infoTheme.c_str(), sizeof(sh.theme) - 1);
 	sh.dwVersion    = VERSION;
 	sh.dwGameType   = _gameType;
 	sh.fraglimit    = g_conf.sv_fraglimit.GetInt();
@@ -728,10 +740,8 @@ void Level::Serialize(const char *fileName)
 		lua_pop(g_env.L, 1);
 		throw std::runtime_error(err);
 	}
+	lua_pushnil(g_env.L); // remove the placeholder
 	lua_setfield(g_env.L, LUA_REGISTRYINDEX, "restore_ptr");
-
-
-	PauseGame(false);
 }
 
 void Level::Import(const SafePtr<FS::Stream> &s, bool execInitScript)
@@ -1059,6 +1069,12 @@ void Level::Step(const ControlPacketVector &ctrl, float dt)
 	_ctrlSentCount -= 1;
 	_timeBuffer    -= dt;
 
+	// checked once per frame: all peers must stop at the same frame
+	if( g_conf.sv_timelimit.GetInt() && g_conf.sv_timelimit.GetInt() * 60 <= _time )
+	{
+		HitLimit();
+	}
+
 	if( !_frozen )
 	{
 		ControlPacketVector::const_iterator ctrlIt = ctrl.begin();
@@ -1119,6 +1135,13 @@ void Level::Step(const ControlPacketVector &ctrl, float dt)
 		}
 		_checksum = dwCheckSum;
 		fflush(_dump);
+		if( 0 == _frame % 900 )
+		{
+			// leak check: these numbers must not grow over a long game
+			TRACE("frame %d objects: %u total, %u sounds, %u fixed, %u floating", _frame,
+				(unsigned) GetList(LIST_objects).size(), (unsigned) GetList(LIST_sounds).size(),
+				(unsigned) ts_fixed.size(), (unsigned) ts_floating.size());
+		}
 		if( 0 == _frame % 30 )
 		{
 			FOREACH( GetList(LIST_players), GC_Player, p )
@@ -1163,7 +1186,7 @@ void Level::AutoLatency(float dt, bool starved)
 	if( _autoLatencyHold > 0 )
 		return;
 
-	int latency = g_conf.cl_latency.GetInt();
+	int latency = _netLatency;
 	int maxLatency = __max(1, g_conf.sv_fps.GetInt()); // one second of input delay at most
 	int newLatency = latency;
 
@@ -1182,7 +1205,7 @@ void Level::AutoLatency(float dt, bool starved)
 	{
 		_autoLatencyStarve = 0;
 		_autoLatencyIdle = 0;
-		g_conf.cl_latency.SetInt(newLatency);
+		_netLatency = newLatency; // not saved: the next game and the single player game start from cl_latency
 		TRACE("cl: input delay %d -> %d frames", latency, newLatency);
 		if( g_gui )
 		{
@@ -1236,7 +1259,8 @@ void Level::TimeStep(float dt)
 	float dt_fixed = g_client ? 1.0f / g_conf.sv_fps.GetFloat() : dt;
 
 	int ctrlSent = 0;
-	while( !_frozen && _ctrlSentCount <= g_conf.cl_latency.GetInt() )
+	int latency = g_client ? _netLatency : 0; // a delay is only needed to hide the network round trip
+	while( !_frozen && _ctrlSentCount <= latency )
 	{
 		//
 		// read controller state for local players
@@ -1244,6 +1268,7 @@ void Level::TimeStep(float dt)
 		std::vector<VehicleState> ctrl;
 		FOREACH( GetList(LIST_players), GC_Player, p )
 		{
+			if( p->IsKilled() ) continue; // Step skips dead players too
 			if( GC_PlayerLocal *pl = dynamic_cast<GC_PlayerLocal *>(p) )
 			{
 				VehicleState vs;
@@ -1298,7 +1323,7 @@ void Level::TimeStep(float dt)
 				starved = true;
 				break;
 			}
-		} while( _timeBuffer > 0 && _ctrlSentCount > 0 );
+		} while( _timeBuffer > 0 && _ctrlSentCount > 0 && !_limitHit );
 	}
 
 	if( g_client )
@@ -1334,11 +1359,6 @@ void Level::TimeStep(float dt)
 	}
 #endif
 #endif
-
-	if( g_conf.sv_timelimit.GetInt() && g_conf.sv_timelimit.GetInt() * 60 <= _time )
-	{
-		HitLimit();
-	}
 
 	counterSteps.Push((float) _steps);
 	counterCtrlSent.Push((float) ctrlSent/*g_conf.cl_latency.GetFloat()*/);

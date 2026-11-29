@@ -28,11 +28,13 @@ GC_Sound::GC_Sound(enumSoundTemplate sound, enumSoundMode mode, const vec2d &pos
   , _memberOf(this)
   , _soundTemplate(sound)
   , _freezed(false)
+  , _silentOneShot(false)
 {
 #ifndef NOSOUND
 	if( !g_soundManager )
 	{
 		_mode = SMODE_STOP;
+		_silentOneShot = (SMODE_PLAY == mode);
 		return;
 	}
 
@@ -62,6 +64,8 @@ GC_Sound::GC_Sound(enumSoundTemplate sound, enumSoundMode mode, const vec2d &pos
 GC_Sound::GC_Sound(FromFile)
   : GC_Actor(FromFile())
   , _memberOf(this)
+  , _freezed(false)
+  , _silentOneShot(false)
   , _mode(SMODE_STOP)
 {
 }
@@ -281,7 +285,14 @@ void GC_Sound::Serialize(SaveFile &f)
 void GC_Sound::KillWhenFinished()
 {
 #if !defined NOSOUND
-	if( !g_soundManager || _freezed ) return;
+	if( !g_soundManager )
+	{
+		// without a sound device every shot used to leave a sound object behind forever
+		if( _silentOneShot )
+			Kill();
+		return;
+	}
+	if( _freezed ) return;
 
 	if( SMODE_PLAY == _mode )
 	{

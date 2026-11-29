@@ -184,11 +184,12 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 
 			static float d_array[5] = {0.186f, 0.132f, 0.09f, 0.05f, 0.00f};
 
-			float d = d_array[_level];
+			int lvl = __min(__max(_level, 0), 4); // _level comes from the map file
+			float d = d_array[lvl];
 
-			if( _level > 2 )
+			if( lvl > 2 )
 			{
-				d = d_array[_level] *
+				d = d_array[lvl] *
 					fabsf(static_cast<GC_Vehicle*>(GetRawPtr(_target))->_lv.len()) /
 						static_cast<GC_Vehicle*>(GetRawPtr(_target))->GetMaxSpeed();
 			}

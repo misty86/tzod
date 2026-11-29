@@ -482,13 +482,13 @@ void GC_Vehicle::OnPickup(GC_Pickup *pickup, bool attached)
 			lua_State *L = g_env.L;
 			lua_pushcfunction(L, luaT_ConvertVehicleClass); // function to call
 			lua_getglobal(L, "getvclass");
-			lua_pushstring(L, GetOwner()->GetClass().c_str());  // cls arg
+			lua_pushstring(L, GetOwner() ? GetOwner()->GetClass().c_str() : "default");  // cls arg
 			lua_pushstring(L, g_level->GetTypeName(_weapon->GetType()));  // weap arg
 			if( lua_pcall(L, 2, 1, 0) )
 			{
 				// print error message
 				GetConsole().WriteLine(1, lua_tostring(L, -1));
-				lua_pop(L, 1);
+				lua_pop(L, 2); // the message and luaT_ConvertVehicleClass
 				return;
 			}
 
@@ -537,12 +537,12 @@ void GC_Vehicle::ResetClass()
 	lua_pushcfunction(L, luaT_ConvertVehicleClass); // function to call
 
 	lua_getglobal(L, "getvclass");
-	lua_pushstring(L, GetOwner()->GetClass().c_str()); // cls arg
+	lua_pushstring(L, GetOwner() ? GetOwner()->GetClass().c_str() : "default"); // cls arg
 	if( lua_pcall(L, 1, 1, 0) )  // call getvclass(clsname)
 	{
 		// print error message
 		GetConsole().WriteLine(1, lua_tostring(L, -1));
-		lua_pop(L, 1);
+		lua_pop(L, 2); // the message and luaT_ConvertVehicleClass
 		return;
 	}
 
@@ -601,7 +601,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 				// убил себя апстену =)
 				GetOwner()->SetScore(GetOwner()->GetScore() - 1);
 				font = "font_digits_red";
-				wsprintf(msg, g_lang.msg_player_x_killed_him_self.Get().c_str(), GetOwner()->GetNick().c_str());
+				_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_killed_him_self.Get().c_str(), GetOwner()->GetNick().c_str());
 			}
 			else if( GetOwner() )
 			{
@@ -611,7 +611,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 					// from убил товарища
 					from->SetScore(from->GetScore() - 1);
 					font = "font_digits_red";
-					wsprintf(msg, g_lang.msg_player_x_killed_his_friend_x.Get().c_str(),
+					_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_killed_his_friend_x.Get().c_str(),
 						dd.from->GetNick().c_str(),
 						GetOwner()->GetNick().c_str());
 				}
@@ -620,7 +620,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 					// from убил врага - молодец!
 					from->SetScore(from->GetScore() + 1);
 					font = "font_digits_green";
-					wsprintf(msg, g_lang.msg_player_x_killed_his_enemy_x.Get().c_str(),
+					_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_killed_his_enemy_x.Get().c_str(),
 						from->GetNick().c_str(), GetOwner()->GetNick().c_str());
 				}
 			}
@@ -633,15 +633,15 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 
 			if( from->GetVehicle() )
 			{
-				wsprintf(score, "%d", from->GetScore());
+				_snprintf_s(score, _TRUNCATE, "%d", from->GetScore());
 				new GC_Text_ToolTip(from->GetVehicle()->GetPos(), score, font);
 			}
 		}
 		else if( GetOwner() )
 		{
-			wsprintf(msg, g_lang.msg_player_x_died.Get().c_str(), GetOwner()->GetNick().c_str());
+			_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_died.Get().c_str(), GetOwner()->GetNick().c_str());
 			GetOwner()->SetScore(GetOwner()->GetScore() - 1);
-			wsprintf(score, "%d", GetOwner()->GetScore());
+			_snprintf_s(score, _TRUNCATE, "%d", GetOwner()->GetScore());
 			new GC_Text_ToolTip(GetPos(), score, "font_digits_red");
 		}
 
