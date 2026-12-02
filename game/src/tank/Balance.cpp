@@ -56,7 +56,10 @@ void LoadBalance(const char *fileName)
 	ResetBalance();
 	FILE *f = fopen(fileName, "r");
 	if( !f )
-		return; // no file: the original numbers
+	{
+		SaveBalance(fileName); // no file: the original numbers, written out so there is a file to edit
+		return;
+	}
 	char line[256];
 	while( fgets(line, sizeof(line), f) )
 	{
