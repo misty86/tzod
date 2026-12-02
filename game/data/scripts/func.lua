@@ -53,14 +53,29 @@ function tcopy(t, lookup_table)
 end
 
 
+-- the numbers of a class come from the balance settings (balance.cfg, the F9 window, the host)
+local function apply_balance(cls, v)
+ local b, p = balance, cls .. "_"
+ if not b or not b[p.."health"] then return end -- a class without balance entries keeps its own numbers
+ v.health     = b[p.."health"]
+ v.percussion = b[p.."percussion"]
+ v.fragility  = b[p.."fragility"]
+ v.mass       = b[p.."mass"]
+ v.inertia    = b[p.."inertia"]
+ v.dry_fric   = {b[p.."dry_fric_x"], b[p.."dry_fric_y"], b[p.."dry_fric_rot"]}
+ v.vis_fric   = {b[p.."vis_fric_x"], b[p.."vis_fric_y"], b[p.."vis_fric_rot"]}
+ v.power      = {b[p.."power"], b[p.."power_rot"]}
+ v.max_speed  = {b[p.."max_speed"], b[p.."max_speed_rot"]}
+end
+
 -- gets original class and modify it by weapon
 function getvclass(cls, weap)
+ local tmp = tcopy(classes[cls])
+ apply_balance(cls, tmp)
  if weap then
-  local tmp = tcopy(classes[cls])
   gc[weap].attach(tmp) -- pass copy of vehicle class desc to the weapon
-  return tmp           -- and return modified class desc
  end
- return classes[cls]
+ return tmp            -- and return modified class desc
 end
 
 

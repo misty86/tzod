@@ -60,6 +60,8 @@ class TankServer
 	DWORD _resyncStart;
 	unsigned short _returningId; // 0 if the returning player is gone
 
+	BalanceList _balance;     // the host's values; every peer gets them on connect and before a resync
+
 	Socket _socketListen;
 
 	SafePtr<LobbyClient> _announcer;
@@ -104,6 +106,9 @@ public:
 
 	// the host's own client has saved its level for the resynchronization
 	void OnSnapshot(int epoch, const std::vector<char> &data);
+
+	// the host changed a balance value (F9): every peer applies it at the same frame
+	void ChangeBalance(const std::string &name, float value);
 
 	std::string GetStats() const;
 };

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Balance.h" // the gameplay numbers below can be tuned at run time
+
 //-----------------------------------------------------------------------------
 // z-уровни
 enum enumZOrder
@@ -59,46 +61,46 @@ enum enumZOrder
 
 //-----------------------------------------------------------------------------
 // Параметры оружия
-#define WEAP_MG_TIME_RELAX      3.0f    // время восстановления прицела у пулемета
+#define WEAP_MG_TIME_RELAX bal::minigun_relax    // время восстановления прицела у пулемета
 
-#define WEAP_RL_HOMMING_FACTOR  600.0f  // к-нт наводимости ракеты
-#define WEAP_RL_HOMMING_TIME    4.0f    // время до потери цели для ракеты
+#define WEAP_RL_HOMMING_FACTOR bal::rockets_homing  // к-нт наводимости ракеты
+#define WEAP_RL_HOMMING_TIME bal::rockets_homing_time    // время до потери цели для ракеты
 
-#define WEAP_BFG_TARGET_SPEED   500.0f
-#define WEAP_BFG_HOMMING_FACTOR 500.0f  // к-нт наводимости bfg
-#define WEAP_BFG_RADIUS         200.0f  // радиус повреждения шарика bfg
+#define WEAP_BFG_TARGET_SPEED bal::bfg_target_speed
+#define WEAP_BFG_HOMMING_FACTOR bal::bfg_homing  // к-нт наводимости bfg
+#define WEAP_BFG_RADIUS bal::bfg_radius  // радиус повреждения шарика bfg
 
-#define WEAP_RAM_PERCUSSION     8.0f
+#define WEAP_RAM_PERCUSSION bal::ram_percussion
 
-#define WEAP_ZIPPO_TIME_RELAX   1.0f
+#define WEAP_ZIPPO_TIME_RELAX bal::zippo_relax
 
 // скорости всякие
-#define SPEED_ROCKET         750.0f
-#define SPEED_PLAZMA         800.0f
-#define SPEED_BULLET        4000.0f
-#define SPEED_TANKBULLET    1400.0f
-#define SPEED_GAUSS        10000.0f
-#define SPEED_ACBULLET      1800.0f
-#define SPEED_DISK          2000.0f
-#define SPEED_BFGCORE        500.0f
-#define SPEED_FIRE           600.0f
+#define SPEED_ROCKET bal::rockets_speed
+#define SPEED_PLAZMA bal::plazma_speed
+#define SPEED_BULLET bal::minigun_speed
+#define SPEED_TANKBULLET bal::cannon_speed
+#define SPEED_GAUSS bal::gauss_speed
+#define SPEED_ACBULLET bal::autocannon_speed
+#define SPEED_DISK bal::ripper_speed
+#define SPEED_BFGCORE bal::bfg_speed
+#define SPEED_FIRE bal::zippo_speed
 #define SPEED_SMOKE          vec2d(0, -40.0f)
 
 // повреждение от снарядов
-#define DAMAGE_ROCKET_AK47   50.0f
-#define DAMAGE_BULLET         4.0f
-#define DAMAGE_PLAZMA        30.0f
-#define DAMAGE_TANKBULLET    60.0f
-#define DAMAGE_BFGCORE       60.0f
-#define DAMAGE_FIRE           4.2f
-#define DAMAGE_FIRE_HIT       1.2f
-#define DAMAGE_ACBULLET      15.0f
-#define DAMAGE_GAUSS         60.0f
-#define DAMAGE_GAUSS_FADE    15.0f
-#define DAMAGE_DISK_MIN      20.0f
-#define DAMAGE_DISK_MAX      28.0f
-#define DAMAGE_DISK_FADE      3.0f
-#define DAMAGE_RAM_ENGINE   100.0f
+#define DAMAGE_ROCKET_AK47 bal::rockets_damage
+#define DAMAGE_BULLET bal::minigun_damage
+#define DAMAGE_PLAZMA bal::plazma_damage
+#define DAMAGE_TANKBULLET bal::cannon_damage
+#define DAMAGE_BFGCORE bal::bfg_damage
+#define DAMAGE_FIRE bal::zippo_damage
+#define DAMAGE_FIRE_HIT bal::zippo_damage_hit
+#define DAMAGE_ACBULLET bal::autocannon_damage
+#define DAMAGE_GAUSS bal::gauss_damage
+#define DAMAGE_GAUSS_FADE bal::gauss_damage_fade
+#define DAMAGE_DISK_MIN bal::ripper_damage_min
+#define DAMAGE_DISK_MAX bal::ripper_damage_max
+#define DAMAGE_DISK_FADE bal::ripper_damage_fade
+#define DAMAGE_RAM_ENGINE bal::ram_damage
 
 
 // скорость анимации
@@ -110,13 +112,13 @@ enum enumZOrder
 #define CH_DISTANCE_THIN    150.0f  // у пулемета
 
 // вращение башни танка
-#define TOWER_ROT_SPEED      5.5f   // максимальная скорость
-#define TOWER_ROT_ACCEL     15.5f   // ускорение
-#define TOWER_ROT_SLOWDOWN  30.1f   // замедление
+#define TOWER_ROT_SPEED bal::turret_speed   // максимальная скорость
+#define TOWER_ROT_ACCEL bal::turret_accel   // ускорение
+#define TOWER_ROT_SLOWDOWN bal::turret_slowdown   // замедление
 
 // время действия
-#define BOOSTER_TIME        20.0f
-#define PROTECT_TIME        20.0f
+#define BOOSTER_TIME bal::booster_time
+#define PROTECT_TIME bal::shield_time
 
 
 //-----------------------------------------------------------------------------
@@ -153,7 +155,7 @@ enum enumZOrder
 
 //-----------------------------------------------------------------------------
 // Параметры игрока
-#define PLAYER_RESPAWNTIME   2.0f  // задержка рождения игрока
+#define PLAYER_RESPAWNTIME bal::player_respawn  // задержка рождения игрока
 
 
 //-----------------------------------------------------------------------------

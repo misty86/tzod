@@ -316,7 +316,7 @@ void GC_Weap_RocketLauncher::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = 2.0f;
+	_timeReload = bal::rockets_reload;
 	_time       = _timeReload;
 
 	_reloaded         = true;
@@ -487,7 +487,7 @@ void GC_Weap_AutoCannon::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = 3.7f;
+	_timeReload = bal::autocannon_reload;
 	_time       = _timeReload;
 
 	_firing = false;
@@ -668,7 +668,7 @@ void GC_Weap_Cannon::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload    = 0.9f;
+	_timeReload    = bal::cannon_reload;
 	_time_smoke_dt = 0;
 	_time_smoke    = 0;
 
@@ -784,7 +784,7 @@ void GC_Weap_Plazma::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = 0.3f;
+	_timeReload = bal::plazma_reload;
 	_fireEffect->SetTexture("particle_plazma_fire");
 
 //return;
@@ -843,7 +843,7 @@ void GC_Weap_Gauss::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = 1.3f;
+	_timeReload = bal::gauss_reload;
 	_fireEffect->SetTexture("particle_gaussfire");
 
 //return;
@@ -1159,7 +1159,7 @@ void GC_Weap_BFG::Attach(GC_Actor *actor)
 	GC_Weapon::Attach(actor);
 
 	_time_ready  = 0;
-	_timeReload = 1.1f;
+	_timeReload = bal::bfg_reload;
 
 //return;
 //	veh->SetMaxHP(110);
@@ -1252,7 +1252,7 @@ void GC_Weap_Ripper::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = 0.5f;
+	_timeReload = bal::ripper_reload;
 	_diskSprite = WrapRawPtr(new GC_2dSprite());
 	_diskSprite->SetTexture("projectile_disk");
 	_diskSprite->SetZ(Z_PROJECTILE);
@@ -1362,7 +1362,7 @@ void GC_Weap_Minigun::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = 0.03f;
+	_timeReload = bal::minigun_reload;
 	_timeRotate = 0;
 	_timeFire   = 0;
 	_timeShot   = 0;
@@ -1556,7 +1556,7 @@ void GC_Weap_Zippo::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = 0.02f;
+	_timeReload = bal::zippo_reload;
 	_timeFire   = 0;
 	_timeShot   = 0;
 

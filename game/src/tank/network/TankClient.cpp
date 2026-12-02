@@ -45,6 +45,7 @@ TankClient::TankClient(void)
   , _loadPending(false)
   , _resyncEpoch(0)
   , _inProgress(false)
+  , _balanceReceived(false)
 {
 	ZeroMemory(&_stats, sizeof(NetworkStats));
 	ZeroMemory(&_savedConf, sizeof(_savedConf));
@@ -130,6 +131,7 @@ void TankClient::Connect(const string_t &hostaddr)
 	_peer->RegisterHandler(CL_POST_SNAPSHOT_REQUEST, VariantTypeId<int>(), CreateDelegate(&TankClient::ClSnapshotRequest, this));
 	_peer->RegisterHandler(CL_POST_SNAPSHOT_CHUNK, VariantTypeId<SnapshotChunk>(), CreateDelegate(&TankClient::ClSnapshotChunk, this));
 	_peer->RegisterHandler(CL_POST_RESYNC, VariantTypeId<int>(), CreateDelegate(&TankClient::ClResync, this));
+	_peer->RegisterHandler(CL_POST_BALANCE, VariantTypeId<BalanceList>(), CreateDelegate(&TankClient::ClBalance, this));
 
 	if( int err = _peer->Connect(&addr) )
 	{
@@ -175,6 +177,10 @@ void TankClient::ShutDown()
 
 void TankClient::RestoreConf()
 {
+	for( size_t i = 0; i < _balanceBackup.size(); ++i )
+		SetBalance(_balanceBackup[i].first, _balanceBackup[i].second);
+	_balanceBackup.clear();
+
 	if( _savedConf.valid )
 	{
 		_savedConf.valid = false;
@@ -610,6 +616,30 @@ void TankClient::ClSnapshotChunk(Peer *from, int task, const Variant &arg)
 		return;
 	}
 	_snapshot.insert(_snapshot.end(), data.begin(), data.end());
+}
+
+void TankClient::ClBalance(Peer *from, int task, const Variant &arg)
+{
+	// processed between frames like the control packets, so every peer changes at the same frame
+	if( !_balanceReceived && !g_server )
+	{
+		size_t count;
+		const BalanceVar *vars = GetBalanceVars(&count);
+		for( size_t i = 0; i < count; ++i )
+			_balanceBackup.push_back(std::make_pair(std::string(vars[i].name), *vars[i].value));
+	}
+
+	const BalanceList &list = arg.Value<BalanceList>();
+	for( size_t i = 0; i < list.size(); ++i )
+	{
+		if( _finite(list[i].value) )
+			SetBalance(list[i].name, list[i].value); // unknown names are ignored
+	}
+
+	// the host keeps what he tuned (the first message is only the initial copy of his own values)
+	if( g_server && _balanceReceived )
+		SaveBalance(FILE_BALANCE);
+	_balanceReceived = true;
 }
 
 void TankClient::ClResync(Peer *from, int task, const Variant &arg)

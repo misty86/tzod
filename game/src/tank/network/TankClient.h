@@ -58,6 +58,10 @@ public:
 	std::vector<char> _snapshot;
 	bool _inProgress; // joined a running game: it starts with the first snapshot
 
+	// a client plays with the host's balance and gets its own values back after the game
+	std::vector<std::pair<std::string, float> > _balanceBackup;
+	bool _balanceReceived;
+
 public:
 	int _latency;
 
@@ -121,6 +125,7 @@ private:
 	void ClSnapshotRequest(Peer *from, int task, const Variant &arg);
 	void ClSnapshotChunk(Peer *from, int task, const Variant &arg);
 	void ClResync(Peer *from, int task, const Variant &arg);
+	void ClBalance(Peer *from, int task, const Variant &arg);
 };
 
 ///////////////////////////////////////////////////////////////////////////////

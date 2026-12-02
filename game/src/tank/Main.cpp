@@ -395,6 +395,8 @@ bool ZodApp::Pre()
 	}
 
 
+	LoadBalance(FILE_BALANCE);
+
 	//
 	// init localization
 	//
@@ -544,6 +546,7 @@ bool ZodApp::Pre()
 		return false;
 	}
 	g_conf->GetRoot()->InitConfigLuaBinding(g_env.L, "conf");
+	UpdateLuaBalance(); // vehicle classes in the scripts read the table 'balance'
 	g_lang->GetRoot()->InitConfigLuaBinding(g_env.L, "lang");
 
 

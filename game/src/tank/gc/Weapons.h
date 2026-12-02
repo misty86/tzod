@@ -72,7 +72,7 @@ public:
 
 	virtual void Serialize(SaveFile &f);
 
-	virtual float GetDefaultRespawnTime() const { return 6.0f; }
+	virtual float GetDefaultRespawnTime() const { return bal::weapon_respawn; }
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh);
 	virtual void SetupAI(AIWEAPSETTINGS *pSettings) = 0;
 

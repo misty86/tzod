@@ -26,6 +26,13 @@ VARIANT_IMPLEMENT_TYPE(BotDesc)
 	return s & value.pd & value.level;
 }
 
+VARIANT_IMPLEMENT_TYPE(BalanceEntry)
+{
+	return s & value.name & value.value;
+}
+
+VARIANT_IMPLEMENT_TYPE(BalanceList) STD_VECTOR;
+
 VARIANT_IMPLEMENT_TYPE(SnapshotChunk)
 {
 	unsigned short size = (unsigned short) value.data.size();

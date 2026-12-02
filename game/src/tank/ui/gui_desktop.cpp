@@ -8,6 +8,7 @@
 #include "gui_settings.h"
 #include "gui_mainmenu.h"
 #include "gui_scoretable.h"
+#include "gui_balance.h"
 #include "gui.h"
 #include "Console.h"
 #include "ConsoleBuffer.h"
@@ -257,6 +258,11 @@ bool Desktop::OnRawChar(int c)
 	case VK_F12:
 		dlg = new SettingsDlg(this);
 		SetDrawBackground(true);
+		dlg->eventClose = bind(&Desktop::OnCloseChild, this, _1);
+		break;
+
+	case VK_F9:
+		dlg = new BalanceDlg(this);
 		dlg->eventClose = bind(&Desktop::OnCloseChild, this, _1);
 		break;
 

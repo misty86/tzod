@@ -123,6 +123,14 @@ TankServer::TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announc
 
 	_socketListen.SetCallback(CreateDelegate(&TankServer::OnListenerEvent, this));
 
+	size_t count;
+	const BalanceVar *vars = GetBalanceVars(&count);
+	for( size_t i = 0; i < count; ++i )
+	{
+		BalanceEntry e = { vars[i].name, *vars[i].value };
+		_balance.push_back(e);
+	}
+
 	if( _announcer )
 	{
 		_announcer->AnnounceHost(g_conf.sv_port.GetInt());
@@ -290,6 +298,9 @@ void TankServer::OnListenerEvent()
 		Reject(&cl, g_lang.net_msg_server_full.Get());
 		return;
 	}
+
+	// the balance goes first: the map loaded on game info creates weapons that read it
+	cl.Post(CL_POST_BALANCE, Variant(_balance));
 
 	// send server info
 	_gameInfo.inProgress = _gameStarted;
@@ -823,10 +834,12 @@ void TankServer::OnSnapshot(int epoch, const std::vector<char> &data)
 
 	TRACE("sv: snapshot %d: %u bytes", epoch, (unsigned) data.size());
 
+	Variant balance(_balance); // the returning player may have missed a change made while connecting
 	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 	{
 		if( ((*it)->descValid || (*it)->returning) && !(*it)->dead )
 		{
+			(*it)->Post(CL_POST_BALANCE, balance);
 			for( size_t offset = 0; offset < data.size(); offset += SNAPSHOT_CHUNK )
 			{
 				Variant chunk;
@@ -837,6 +850,29 @@ void TankServer::OnSnapshot(int epoch, const std::vector<char> &data)
 			}
 			(*it)->Post(CL_POST_RESYNC, Variant(epoch));
 		}
+	}
+}
+
+void TankServer::ChangeBalance(const std::string &name, float value)
+{
+	BalanceList change;
+	for( size_t i = 0; i < _balance.size(); ++i )
+	{
+		if( _balance[i].name == name )
+		{
+			_balance[i].value = value;
+			change.push_back(_balance[i]);
+		}
+	}
+	if( change.empty() )
+		return;
+
+	// the host's own client applies it too, between the same frames as everybody else
+	Variant arg(change);
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+	{
+		if( ((*it)->descValid || (*it)->returning) && !(*it)->dead )
+			(*it)->Post(CL_POST_BALANCE, arg);
 	}
 }
 

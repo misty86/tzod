@@ -523,7 +523,7 @@ void GC_pu_Shield::Serialize(SaveFile &f)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-static const float SHOCK_TIMEOUT = 1.5f;
+#define SHOCK_TIMEOUT bal::shock_time
 
 IMPLEMENT_SELF_REGISTRATION(GC_pu_Shock)
 {

@@ -35,6 +35,19 @@ VARIANT_DECLARE_TYPE(SnapshotChunk);
 
 ///////////////////////////////////////////////////////////////////////////////
 
+// gameplay balance (Balance.h): the host's values, sent to every peer
+struct BalanceEntry
+{
+	std::string name;
+	float value;
+};
+typedef std::vector<BalanceEntry> BalanceList;
+
+VARIANT_DECLARE_TYPE(BalanceEntry);
+VARIANT_DECLARE_TYPE(BalanceList);
+
+///////////////////////////////////////////////////////////////////////////////
+
 struct PlayerDesc
 {
 	std::string nick;

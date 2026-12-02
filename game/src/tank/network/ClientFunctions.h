@@ -21,6 +21,7 @@ enum ClientFunction
 	CL_POST_SNAPSHOT_REQUEST, // int -- to the host's own client: save the level for a resync
 	CL_POST_SNAPSHOT_CHUNK,   // SnapshotChunk
 	CL_POST_RESYNC,        // int -- the snapshot is complete: load it and continue from there
+	CL_POST_BALANCE,       // BalanceList -- the host's gameplay balance; applied between frames
 };
 
 
