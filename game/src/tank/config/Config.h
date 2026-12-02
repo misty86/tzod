@@ -25,7 +25,7 @@ REFLECTION_BEGIN(ConfControllerProfile)
 	VAR_BOOL(lights,         true)
 	VAR_BOOL(aim_to_mouse,   true)
 	VAR_BOOL(move_to_mouse, false)
-	VAR_BOOL(arcade_style,   true)
+	VAR_BOOL(arcade_style,  false)
 REFLECTION_END()
 
 REFLECTION_BEGIN(ConfPlayerBase)
@@ -90,7 +90,7 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 
 	// sound
 	VAR_INT( s_volume,      DSBVOLUME_MAX )
-	VAR_INT( s_musicvolume, DSBVOLUME_MAX )
+	VAR_INT( s_musicvolume,         -2500 )  HELPSTRING("hundredths of dB: 0 - full, -10000 - silent")
 	VAR_INT( s_maxchanels,             16 )
 	VAR_INT( s_buffer,               1000 )
 
