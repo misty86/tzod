@@ -37,7 +37,11 @@ TankClient::TankClient(void)
   , _leading(0)
   , _gameStarted(false)
   , _latency(1)
-  , _hasCtrl(false)
+  , _epoch(0)
+  , _frameNext(0)
+  , _eventsReceived(0)
+  , _stampValid(false)
+  , _waitStart(0)
   , _lastArrivalTick(0)
   , _hostLeft(false)
   , _snapshotRequested(false)
@@ -73,45 +77,35 @@ void TankClient::Connect(const string_t &hostaddr)
 	buf >> port;
 
 
-	sockaddr_in addr = {0};
-	addr.sin_family = AF_INET;
-	addr.sin_port   = htons(port);
-
-	// try to convert string to ip address
-	addr.sin_addr.s_addr = inet_addr(sv.c_str());
-
-	if( addr.sin_addr.s_addr == INADDR_NONE )
+	ENetAddress addr;
+	addr.port = port;
+	if( enet_address_set_host(&addr, sv.c_str()) ) // an IP address or a host name
 	{
-		// try to resolve string as host name
-		hostent* he = gethostbyname(sv.c_str());
-		if( NULL == he )
-		{
-			int err = WSAGetLastError();
-			TRACE("client: ERROR - Unable to resolve IP-address (%u)", err);
-			OnDisconnect(NULL, err ? err : -1);
-			return;
-		}
-		addr.sin_addr.s_addr = *((u_long*)he->h_addr_list[0]);
-	}
-
-
-	//
-	// connect
-	//
-
-	SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
-	if( INVALID_SOCKET == s )
-	{
-		int err = WSAGetLastError();
-		TRACE("cl: ERROR - Unable to create socket (%u)", WSAGetLastError());
-		OnDisconnect(NULL, err ? err : -1);
+		TRACE("cl: ERROR - Unable to resolve '%s'", sv.c_str());
+		OnDisconnect(NULL, -1);
 		return;
 	}
 
-	TRACE("cl: connecting to %s", inet_ntoa(addr.sin_addr));
+	TRACE("cl: connecting to %s:%u (UDP)", sv.c_str(), port);
 	ClTextMessage(NULL, -1, Variant(g_lang.net_msg_connecting.Get()));
 
-	_peer = WrapRawPtr(new Peer(s));
+	ENetPeer *enetPeer = NULL;
+	try
+	{
+		_host.reset(new NetHost(0, 1));
+		enetPeer = _host->Connect(addr);
+	}
+	catch( const std::exception &e )
+	{
+		TRACE("cl: %s", e.what());
+	}
+	if( !enetPeer )
+	{
+		OnDisconnect(NULL, -1);
+		return;
+	}
+
+	_peer = WrapRawPtr(new Peer(_host.get(), enetPeer));
 	_peer->eventDisconnect.bind(&TankClient::OnDisconnect, this);
 
 	_peer->RegisterHandler(CL_POST_TEXTMESSAGE, VariantTypeId<std::string>(), CreateDelegate(&TankClient::ClTextMessage, this));
@@ -119,7 +113,8 @@ void TankClient::Connect(const string_t &hostaddr)
 	_peer->RegisterHandler(CL_POST_GAMEINFO, VariantTypeId<GameInfo>(), CreateDelegate(&TankClient::ClGameInfo, this));
 	_peer->RegisterHandler(CL_POST_SETID, VariantTypeId<unsigned short>(), CreateDelegate(&TankClient::ClSetId, this));
 	_peer->RegisterHandler(CL_POST_PLAYERQUIT, VariantTypeId<unsigned short>(), CreateDelegate(&TankClient::ClPlayerQuit, this));
-	_peer->RegisterHandler(CL_POST_CONTROL, VariantTypeId<ControlPacketVector>(), CreateDelegate(&TankClient::ClControl, this));
+	_peer->RegisterHandler(CL_POST_CONTROL, VariantTypeId<FrameBundle>(), CreateDelegate(&TankClient::ClControl, this));
+	_peer->RegisterHandler(CL_POST_EVENT, VariantTypeId<EventStamp>(), CreateDelegate(&TankClient::ClEvent, this));
 	_peer->RegisterHandler(CL_POST_PLAYER_READY, VariantTypeId<PlayerReady>(), CreateDelegate(&TankClient::ClPlayerReady, this));
 	_peer->RegisterHandler(CL_POST_STARTGAME, VariantTypeId<bool>(), CreateDelegate(&TankClient::ClStartGame, this));
 	_peer->RegisterHandler(CL_POST_ADDBOT, VariantTypeId<BotDesc>(), CreateDelegate(&TankClient::ClAddBot, this));
@@ -132,11 +127,7 @@ void TankClient::Connect(const string_t &hostaddr)
 	_peer->RegisterHandler(CL_POST_SNAPSHOT_CHUNK, VariantTypeId<SnapshotChunk>(), CreateDelegate(&TankClient::ClSnapshotChunk, this));
 	_peer->RegisterHandler(CL_POST_RESYNC, VariantTypeId<int>(), CreateDelegate(&TankClient::ClResync, this));
 	_peer->RegisterHandler(CL_POST_BALANCE, VariantTypeId<BalanceList>(), CreateDelegate(&TankClient::ClBalance, this));
-
-	if( int err = _peer->Connect(&addr) )
-	{
-		OnDisconnect(NULL, err);
-	}
+	// ENet reports a failed connection as a disconnect after its timeout
 }
 
 void TankClient::OnDisconnect(Peer *peer, int err)
@@ -172,6 +163,8 @@ void TankClient::ShutDown()
 		_peer->Close();
 		_peer = NULL;
 	}
+	if( _host )
+		_host->ShutDown();
 	RestoreConf();
 }
 
@@ -218,8 +211,38 @@ void TankClient::SendControl(const ControlPacket &cp)
 
 	if( g_cmdline.fakeLag > 0 )
 		_delayedCtrl.push_back(std::make_pair(timeGetTime() + g_cmdline.fakeLag, cp));
-	else if( _peer )
-		_peer->Post(SV_POST_CONTROL, Variant(cp));
+	else
+		PostControl(cp);
+}
+
+void TankClient::PostControl(const ControlPacket &cp)
+{
+	if( !_peer )
+		return;
+
+	// reliably, and again with the last few in an unreliable bundle: a lost datagram is covered
+	// by the next one instead of waiting for the resend
+	static const size_t REPEATED = 8;
+	_recentCtrl.push_back(cp);
+	if( _recentCtrl.size() > REPEATED )
+		_recentCtrl.erase(_recentCtrl.begin());
+
+	Variant reliable;
+	reliable.ChangeType(VariantTypeId<ControlBundle>());
+	ControlBundle &one = reliable.Value<ControlBundle>();
+	one.epoch = _epoch;
+	one.seq = _frame;
+	one.packets.push_back(cp);
+	_peer->Post(SV_POST_CONTROL, reliable);
+
+	Variant bundle;
+	bundle.ChangeType(VariantTypeId<ControlBundle>());
+	ControlBundle &all = bundle.Value<ControlBundle>();
+	all.epoch = _epoch;
+	all.seq = _frame + 1 - (unsigned int) _recentCtrl.size();
+	all.packets = _recentCtrl;
+	_peer->PostUnreliable(SV_POST_CONTROL, bundle);
+
 	_frame++;
 
 
@@ -260,11 +283,7 @@ void TankClient::GetStatistics(NetworkStats *pStats)
 	}
 	pStats->bytesSent = _peer->GetTrafficOut();
 	pStats->bytesRecv = _peer->GetTrafficIn();
-	pStats->bytesPending = _peer->GetPending();
-	if( _hasCtrl )
-	{
-		pStats->bytesPending += 10;
-	}
+	pStats->bytesPending = _peer->GetPending() + _frames.size();
 
 //	memcpy(pStats, &_stats, sizeof(NetworkStats));
 }
@@ -376,6 +395,9 @@ void TankClient::ClStartGame(Peer *from, int task, const Variant &arg)
 	if( _gameStarted )
 		return;
 	_gameStarted = true;
+	_epoch = 0;
+	_frameNext = 0;
+	_eventsReceived = 0;
 
 
 //	g_level->PauseLocal(false);
@@ -526,28 +548,47 @@ void TankClient::ClAddBot(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClControl(Peer *from, int task, const Variant &arg)
 {
-	if( !_gameStarted || _hasCtrl )
-	{
-		ProtocolError("unexpected frame");
+	// reliable (one frame) and unreliable (the last few again); whichever comes first is used
+	if( !_gameStarted )
 		return;
-	}
-
-	// Level::Step applies one packet to every human player
-	size_t humans = 0;
-	FOREACH( g_level->GetList(LIST_players), GC_Player, p )
+	const FrameBundle &frames = arg.Value<FrameBundle>();
+	for( size_t i = 0; i < frames.size(); ++i )
 	{
-		if( !p->IsKilled() && dynamic_cast<GC_PlayerHuman *>(p) )
-			++humans;
+		const FrameMsg &f = frames[i];
+		if( f.epoch == _epoch && f.index >= _frameNext && f.index < _frameNext + 1000 && !_frames.count(f.index) )
+			_frames[f.index] = f;
 	}
-	if( arg.Value<ControlPacketVector>().size() != humans )
-	{
-		ProtocolError("frame size does not match the number of players");
-		return;
-	}
+}
 
-	_ctrl = arg.Value<ControlPacketVector>();
-	_hasCtrl = true;
-	_peer->Pause();
+void TankClient::ClEvent(Peer *from, int task, const Variant &arg)
+{
+	_stamp = arg.Value<EventStamp>();
+	_stampValid = true; // for the message that follows
+}
+
+bool TankClient::Defer(void (TankClient::*handler)(Peer *, int, const Variant &), const Variant &arg)
+{
+	// A stamped message waits until every frame before its stamp has been applied, so it changes
+	// the game at the same frame on every peer even though frames can overtake it.
+	if( !_stampValid )
+		return false;
+	_stampValid = false;
+	PendingEvent e = { _stamp.frame, handler, arg };
+	_events.push_back(e);
+	if( _stamp.counted )
+		++_eventsReceived;
+	RunEvents();
+	return true;
+}
+
+void TankClient::RunEvents()
+{
+	while( !_events.empty() && _events.front().frame <= _frameNext )
+	{
+		PendingEvent e = _events.front();
+		_events.pop_front();
+		(this->*e.handler)(GetRawPtr(_peer), -1, e.arg);
+	}
 }
 
 void TankClient::ClLeading(Peer *from, int task, const Variant &arg)
@@ -577,6 +618,8 @@ static void WriteMessage(const std::string &fmt, const std::string &nick)
 
 void TankClient::ClPlayerLeft(Peer *from, int task, const Variant &arg)
 {
+	if( Defer(&TankClient::ClPlayerLeft, arg) )
+		return;
 	// processed between frames, so it takes effect at the same frame on every peer
 	if( !_gameStarted )
 		return; // a returning player before his first snapshot
@@ -590,6 +633,8 @@ void TankClient::ClPlayerLeft(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClPlayerBack(Peer *from, int task, const Variant &arg)
 {
+	if( Defer(&TankClient::ClPlayerBack, arg) )
+		return;
 	if( GC_Player *p = FindNetworkPlayer(arg.Value<unsigned short>()) )
 	{
 		TRACE("cl: player '%s' is back", p->GetNick().c_str());
@@ -601,6 +646,8 @@ void TankClient::ClPlayerBack(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClSnapshotRequest(Peer *from, int task, const Variant &arg)
 {
+	if( Defer(&TankClient::ClSnapshotRequest, arg) )
+		return;
 	// We have just consumed the last frame the server sent; the level is saved in Update()
 	// before anything else can change it (no frames come until the resync is over).
 	_snapshotRequested = true;
@@ -620,6 +667,8 @@ void TankClient::ClSnapshotChunk(Peer *from, int task, const Variant &arg)
 
 void TankClient::ClBalance(Peer *from, int task, const Variant &arg)
 {
+	if( Defer(&TankClient::ClBalance, arg) )
+		return;
 	// processed between frames like the control packets, so every peer changes at the same frame
 	if( !_balanceReceived && !g_server )
 	{
@@ -652,6 +701,12 @@ void TankClient::ClResync(Peer *from, int task, const Variant &arg)
 
 void TankClient::Update()
 {
+	if( _host )
+		_host->Service(); // ENet resends lost datagrams and pings from here
+	if( !_delayedCtrl.empty() )
+		FlushDelayedControl();
+	RunEvents(); // a snapshot request stamped with the last frame before a resync
+
 	if( _snapshotRequested )
 	{
 		_snapshotRequested = false;
@@ -686,9 +741,15 @@ void TankClient::Update()
 		}
 		_snapshot.clear();
 
-		// the packets in flight belong to the discarded timeline
-		_hasCtrl = false;
-		_ctrl.clear();
+		// the packets in flight belong to the discarded timeline: a new epoch, counted from 0
+		_epoch = _resyncEpoch;
+		_frames.clear();
+		_frameNext = 0;
+		_events.clear();
+		_eventsReceived = 0;
+		_stampValid = false;
+		_frame = 0;
+		_recentCtrl.clear();
 		_delayedCtrl.clear();
 
 		bool first = !_gameStarted;
@@ -718,8 +779,7 @@ void TankClient::FlushDelayedControl()
 	DWORD now = timeGetTime();
 	while( !_delayedCtrl.empty() && (int) (now - _delayedCtrl.front().first) >= 0 )
 	{
-		if( _peer )
-			_peer->Post(SV_POST_CONTROL, Variant(_delayedCtrl.front().second));
+		PostControl(_delayedCtrl.front().second);
 		_delayedCtrl.pop_front();
 	}
 }
@@ -728,17 +788,43 @@ bool TankClient::RecvControl(ControlPacketVector &result)
 {
 	if( !_delayedCtrl.empty() )
 		FlushDelayedControl();
-	if( !_hasCtrl && _peer )
+	if( !_gameStarted )
+		return false;
+
+	RunEvents();
+	std::map<unsigned int, FrameMsg>::iterator it = _frames.find(_frameNext);
+	if( _frames.end() == it || _eventsReceived < it->second.eventsBefore )
 	{
-		_peer->Resume();
+		// the frame, or a message that must be applied before it, is still on its way
+		if( !_waitStart )
+			_waitStart = timeGetTime();
+		return false;
 	}
-	if( _hasCtrl )
+	if( _waitStart )
 	{
-		result.swap(_ctrl);
-		_hasCtrl = false;
-		return true;
+		DWORD waited = timeGetTime() - _waitStart;
+		if( waited > 100 )
+			TRACE("net: waited %u ms for frame %u (rtt %u ms)", waited, _frameNext, _peer ? _peer->GetRoundTripTime() : 0);
+		_waitStart = 0;
 	}
-	return false;
+
+	// Level::Step applies one packet to every human player
+	size_t humans = 0;
+	FOREACH( g_level->GetList(LIST_players), GC_Player, p )
+	{
+		if( !p->IsKilled() && dynamic_cast<GC_PlayerHuman *>(p) )
+			++humans;
+	}
+	if( it->second.ctrl.size() != humans )
+	{
+		ProtocolError("frame size does not match the number of players");
+		return false;
+	}
+
+	result.swap(it->second.ctrl);
+	_frames.erase(it);
+	++_frameNext;
+	return true;
 }
 
 

@@ -86,4 +86,39 @@ typedef std::vector<ControlPacket> ControlPacketVector;
 VARIANT_DECLARE_TYPE(ControlPacket);
 VARIANT_DECLARE_TYPE(ControlPacketVector);
 
+///////////////////////////////////////////////////////////////////////////////
+// UDP lockstep. Every control packet and every frame goes twice: reliably (as in the TCP version)
+// and in the unreliable bundles that repeat the last few, so one lost datagram costs nothing.
+// Sequence numbers start from 0 at the start of the game and after every resync (the epoch).
+
+// client -> server: the control packets seq..seq+n-1 (the n-th packet is for frame n)
+struct ControlBundle
+{
+	int epoch;
+	unsigned int seq;
+	ControlPacketVector packets;
+};
+
+// server -> client: one frame
+struct FrameMsg
+{
+	int epoch;
+	unsigned int index;
+	unsigned int eventsBefore; // how many stamped events were sent before this frame (see EventStamp)
+	ControlPacketVector ctrl;
+};
+typedef std::vector<FrameMsg> FrameBundle;
+
+// precedes a message that changes the game: it is applied right before frame 'frame'
+struct EventStamp
+{
+	unsigned int frame;
+	bool counted;              // counted in FrameMsg::eventsBefore (sent to every player)
+};
+
+VARIANT_DECLARE_TYPE(ControlBundle);
+VARIANT_DECLARE_TYPE(FrameMsg);
+VARIANT_DECLARE_TYPE(FrameBundle);
+VARIANT_DECLARE_TYPE(EventStamp);
+
 // end of file

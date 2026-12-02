@@ -3,7 +3,7 @@
 #pragma once
 
 
-#include "Socket.h"
+#include "NetHost.h"
 #include "ControlPacket.h"
 
 
@@ -27,11 +27,30 @@ class Variant;
 class TankClient
 {
 public:
+	std::unique_ptr<NetHost> _host;
 	SafePtr<Peer> _peer;
-	int _frame;
-	ControlPacketVector _ctrl;
+	unsigned int _frame;      // control packets sent in this epoch (the sequence number of the next one)
 	float _leading;
-	bool _hasCtrl;
+
+	// UDP lockstep (see ControlPacket.h): frames from both paths, the events that apply between them
+	int _epoch;
+	std::map<unsigned int, FrameMsg> _frames;
+	unsigned int _frameNext;  // the next frame to apply
+	unsigned int _eventsReceived;
+	struct PendingEvent
+	{
+		unsigned int frame;
+		void (TankClient::*handler)(Peer *, int, const Variant &);
+		Variant arg;
+	};
+	std::deque<PendingEvent> _events;
+	EventStamp _stamp;
+	bool _stampValid;
+	bool Defer(void (TankClient::*handler)(Peer *, int, const Variant &), const Variant &arg);
+	void RunEvents();
+	ControlPacketVector _recentCtrl; // the last packets sent, repeated in every unreliable bundle
+	void PostControl(const ControlPacket &cp);
+	DWORD _waitStart;         // waiting for a frame since (diagnostics)
 	bool _gameStarted;
 
 	void OnDisconnect(Peer *, int err);
@@ -89,7 +108,7 @@ public:
 	void SendAddBot(const BotDesc &bot);
 	void SendPlayerInfo(const PlayerDesc &pd);
 	void SendTextMessage(const std::string &msg);
-	void SendControl(const ControlPacket &cp); // вызов функции завершает кадр
+	void SendControl(const ControlPacket &cp);
 	void FlushDelayedControl(); // --fakelag test aid
 	std::deque<std::pair<DWORD, ControlPacket> > _delayedCtrl;
 	bool RecvControl(ControlPacketVector &result);
@@ -126,6 +145,7 @@ private:
 	void ClSnapshotChunk(Peer *from, int task, const Variant &arg);
 	void ClResync(Peer *from, int task, const Variant &arg);
 	void ClBalance(Peer *from, int task, const Variant &arg);
+	void ClEvent(Peer *from, int task, const Variant &arg);
 };
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -13,18 +13,16 @@ class PeerServer : public Peer
 {
 public:
 	unsigned short      id;
-	ControlPacket       ctrl;
+	std::map<unsigned int, ControlPacket> pending; // control packets by frame, from both paths
 	PlayerDesc          desc;
-	int                 svlatency;
 	BitCounter<128>     leading;
 	bool                descValid;
-	bool                ctrlValid;
 	bool                ready;
 	bool                dead;       // disconnected; removed by TankServer::Update
 	bool                returning;  // takes the slot of a player who left the running game
 	bool                resyncDone; // loaded the current snapshot
 
-	PeerServer(SOCKET s_);
+	PeerServer(NetHost *host, ENetPeer *peer);
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -49,20 +47,24 @@ class TankServer
 	std::set<unsigned short> _absentIds;
 
 	int _connectedCount;
-	int _frameReadyCount;     // how much clients have ctrl data in buffer
-	DWORD _frameWaitStart;    // when the first packet of the pending frame arrived
+	unsigned int _framesSent;    // since the start or the last resync
+	unsigned int _eventsSent;    // stamped events counted in FrameMsg::eventsBefore
+	std::deque<FrameMsg> _recentFrames; // repeated in every unreliable frame bundle
+	DWORD _frameWaitStart;    // when the server started waiting for the current frame
 	bool _gameStarted;
 	bool _shutDown;
 
 	// resynchronization: while a player returns, every peer loads a snapshot of the host's level
 	bool  _resync;
-	int   _resyncEpoch;
+	int   _resyncEpoch;       // also the epoch of the control packets and frames
 	DWORD _resyncStart;
 	unsigned short _returningId; // 0 if the returning player is gone
+	std::vector<unsigned short> _leftDuringResync; // announced once the resync is over
+	bool  _balanceChangedDuringResync;
 
 	BalanceList _balance;     // the host's values; every peer gets them on connect and before a resync
 
-	Socket _socketListen;
+	std::unique_ptr<NetHost> _host;
 
 	SafePtr<LobbyClient> _announcer;
 
@@ -71,9 +73,9 @@ class TankServer
 	FrameToCSMap _frame2cs;
 #endif
 
-	void SendFrame();
+	void TrySendFrames(PeerServer *last);
 
-	void OnListenerEvent();
+	void OnConnect(ENetPeer *peer);
 	void OnDisconnect(Peer *who, int err);
 	void RemoveClient(const SafePtr<PeerServer> &who);
 	void Reject(PeerServer *who, const std::string &reason);
@@ -85,6 +87,8 @@ class TankServer
 	const PlayerDescEx* FindPlayerInfo(unsigned short id) const;
 
 	void BroadcastTextMessage(const std::string &msg);
+	// a message that changes the game, applied by every player right before the next frame
+	void BroadcastEvent(int func, const Variant &arg);
 
 	// remote functions
 	void SvControl(Peer *from, int task, const Variant &arg);

@@ -9,7 +9,7 @@ enum ClientFunction
 	CL_POST_GAMEINFO,      // GameInfo
 	CL_POST_SETID,         // unsigned short
 	CL_POST_PLAYERQUIT,    // unsigned short
-	CL_POST_CONTROL,       // ControlPacketVector
+	CL_POST_CONTROL,       // FrameBundle -- reliable: one frame; unreliable: the last few again
 	CL_POST_PLAYER_READY,  // PlayerReady
 	CL_POST_STARTGAME,     // bool -- dummy
 	CL_POST_ADDBOT,        // BotDesc
@@ -22,6 +22,7 @@ enum ClientFunction
 	CL_POST_SNAPSHOT_CHUNK,   // SnapshotChunk
 	CL_POST_RESYNC,        // int -- the snapshot is complete: load it and continue from there
 	CL_POST_BALANCE,       // BalanceList -- the host's gameplay balance; applied between frames
+	CL_POST_EVENT,         // EventStamp -- the next message changes the game: apply it before that frame
 };
 
 
