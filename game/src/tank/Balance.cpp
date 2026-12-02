@@ -83,7 +83,14 @@ bool SaveBalance(const char *fileName)
 		return false;
 	fputs("-- gameplay balance (F9 in the game); delete this file to restore the original numbers\n", f);
 	for( size_t i = 0; i < sizeof(s_vars) / sizeof(s_vars[0]); ++i )
-		fprintf(f, "%s = %.9g; -- %s\n", s_vars[i].name, *s_vars[i].value, s_vars[i].desc); // 9 digits: the same float after loading
+	{
+		// the shortest text that loads back as the same float: 0.65, not 0.649999976
+		char value[32];
+		sprintf_s(value, "%g", *s_vars[i].value);
+		if( strtof(value, NULL) != *s_vars[i].value ) // strtof rounds like the sscanf in LoadBalance
+			sprintf_s(value, "%.9g", *s_vars[i].value);
+		fprintf(f, "%s = %s; -- %s\n", s_vars[i].name, value, s_vars[i].desc);
+	}
 	fclose(f);
 	return true;
 }

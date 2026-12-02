@@ -395,9 +395,9 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 
 			float a;
 			if( it->obj2_d )
-				a = 0.65f * it->obj1_d->geta_d(it->n, it->o, it->obj2_d);
+				a = bal::collision_bounce * it->obj1_d->geta_d(it->n, it->o, it->obj2_d);
 			else
-				a = 0.65f * it->obj1_d->geta_s(it->n, it->o, it->obj2_s);
+				a = bal::collision_bounce * it->obj1_d->geta_s(it->n, it->o, it->obj2_s); // geta_* is the impulse that reflects the velocity fully
 
 			if( a >= 0 )
 			{
