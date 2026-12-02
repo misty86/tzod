@@ -118,6 +118,7 @@ interface IRender
 	virtual void ShadowsUnmark() {} // DrawFan calls between this and ShadowsEnd are lit after all
 	virtual void ShadowsEnd() {}
 	virtual void ShadowsOff() {}
+	virtual void ShadowsDarken() {} // after ShadowsEnd: removes all light from the marked pixels
 
 	// softens the light map of the current viewport (RM_LIGHT): sharp shadow edges become gradual
 	virtual void BlurLight(float step) {}

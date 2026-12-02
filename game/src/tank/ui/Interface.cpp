@@ -97,9 +97,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		}
 		break;
 
-//	case WM_SETCURSOR:
-//		SetCursor(NULL);
-//		break;
+	case WM_SETCURSOR:
+		if( g_env.hideCursor && HTCLIENT == LOWORD(lParam) )
+		{
+			SetCursor(NULL); // the crosshair is drawn instead (Main.cpp, DrawAimCursor)
+			return TRUE;
+		}
+		break;
 
 	case WM_LBUTTONDOWN:
 		if( hWnd != GetCapture() ) SetCapture(hWnd);

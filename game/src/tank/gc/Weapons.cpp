@@ -101,6 +101,14 @@ AIPRIORITY GC_Weapon::GetPriority(GC_Vehicle *veh)
 	return AIP_WEAPON_NORMAL + (_advanced ? AIP_WEAPON_ADVANCED : AIP_NOTREQUIRED);
 }
 
+// the crosshair on the map is shown to the local player who aims with the keyboard; with the
+// mouse the crosshair is drawn at the mouse pointer instead (Main.cpp, DrawAimCursor)
+static bool ShowsMapCrosshair(GC_Vehicle *veh)
+{
+	GC_PlayerLocal *local = dynamic_cast<GC_PlayerLocal*>(veh->GetOwner());
+	return local && !local->IsAimToMouse();
+}
+
 void GC_Weapon::Attach(GC_Actor *actor)
 {
 	assert(dynamic_cast<GC_Vehicle*>(actor));
@@ -122,7 +130,7 @@ void GC_Weapon::Attach(GC_Actor *actor)
 	{
 		if( GC_Vehicle *veh = dynamic_cast<GC_Vehicle*>(GetCarrier()) )
 		{
-			_crosshair->SetVisible(NULL != dynamic_cast<GC_PlayerLocal*>(veh->GetOwner()));
+			_crosshair->SetVisible(ShowsMapCrosshair(veh));
 		}
 		else
 		{
@@ -1369,7 +1377,7 @@ void GC_Weap_Minigun::Attach(GC_Actor *actor)
 	{
 		if( GC_Vehicle *veh = dynamic_cast<GC_Vehicle*>(GetCarrier()) )
 		{
-			_crosshairLeft->SetVisible(NULL != dynamic_cast<GC_PlayerLocal*>(veh->GetOwner()));
+			_crosshairLeft->SetVisible(ShowsMapCrosshair(veh));
 		}
 		else
 		{

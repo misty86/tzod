@@ -80,10 +80,14 @@ void GC_Light::Serialize(SaveFile &f)
 
 bool GC_Light::DrawShadows() const
 {
+	const vec2d &origin = GetTraceOrigin();
+	return DrawWallShadows(origin, GetRenderRadius() + (GetPos() - origin).len());
+}
+
+bool GC_Light::DrawWallShadows(const vec2d &origin, float reach)
+{
 	// Each wall edge that faces away from the light is extruded away from it; the union of these
 	// quads is the shadow. The wall blocks themselves stay lit, so the light touches their tops.
-	const vec2d &origin = GetTraceOrigin();
-	float reach = GetRenderRadius() + (GetPos() - origin).len();
 	float extrude = reach * 2 + 64;
 
 	FRECT rt = {

@@ -87,6 +87,9 @@ public:
 
 	MessageArea* GetMsgArea() const;
 
+	// no dialog and no console: the keyboard and the mouse control the game
+	bool IsGameInFocus() const;
+
 protected:
 	virtual bool OnRawChar(int c);
 	virtual bool OnFocus(bool focus);

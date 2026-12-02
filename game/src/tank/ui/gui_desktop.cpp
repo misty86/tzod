@@ -300,6 +300,18 @@ void Desktop::OnChangeShowFps()
 	_fps->SetVisible(g_conf.ui_showfps.Get());
 }
 
+bool Desktop::IsGameInFocus() const
+{
+	if( _con && _con->GetVisible() )
+		return false;
+	for( Window *w = GetFirstChild(); w; w = w->GetNextSibling() )
+	{
+		if( w->GetVisible() && dynamic_cast<Dialog *>(w) )
+			return false;
+	}
+	return true;
+}
+
 void Desktop::OnChangeShowTime()
 {
 	_time->SetVisible(g_conf.ui_showtime.Get());

@@ -82,6 +82,7 @@ struct ENVIRONMENT
 	lua_State *L;            // handle to the script engine
 
 	int       pause;
+	bool      hideCursor;    // the crosshair is drawn at the mouse instead of the Windows cursor
 
 	int       nNeedCursor;   // счетчик контроллеров, которым нужен курсор
 	bool      minimized;     // признак свернутости главного окна.

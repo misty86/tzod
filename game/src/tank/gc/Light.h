@@ -46,6 +46,10 @@ private:
 
 	// night mode: marks the shadows of the walls in the stencil buffer; false if there are none
 	bool DrawShadows() const;
+public:
+	// the same for any point (also used for what a player can see); reach is the radius of interest
+	static bool DrawWallShadows(const vec2d &origin, float reach);
+private:
 
 public:
 	GC_Light(enumLightType type);

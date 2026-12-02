@@ -28,6 +28,7 @@
 #include "ui/gui_desktop.h"
 
 #include "gc/Sound.h"
+#include "gc/Player.h"
 
 #include "fs/FileSystem.h"
 
@@ -106,6 +107,45 @@ static void TimeStep(float dt)
 	if( g_gui ) g_gui->TimeStep(dt);
 }
 
+// A local player aims with the mouse and no dialog or console is open: the crosshair replaces
+// the mouse cursor. It is drawn over the interface, so it stays visible in night mode.
+static bool IsMouseAiming()
+{
+	if( !g_gui || !g_level || g_level->GetEditorMode() )
+		return false;
+	if( !static_cast<UI::Desktop*>(g_gui->GetDesktop())->IsGameInFocus() )
+		return false;
+	FOREACH( g_level->GetList(LIST_players), GC_Player, p )
+	{
+		if( GC_PlayerLocal *local = dynamic_cast<GC_PlayerLocal *>(p) )
+		{
+			if( !local->IsKilled() && local->GetVehicle() && local->IsAimToMouse() )
+				return true;
+		}
+	}
+	return false;
+}
+
+static void DrawAimCursor()
+{
+	bool aiming = IsMouseAiming();
+	if( aiming != g_env.hideCursor )
+	{
+		g_env.hideCursor = aiming;
+		SetCursor(aiming ? NULL : LoadCursor(NULL, IDC_ARROW)); // WM_SETCURSOR keeps it so (ui/Interface.cpp)
+	}
+	if( aiming )
+	{
+		static size_t texture = g_texman->FindSprite("indicator_crosshair1");
+		SpriteColor white;
+		white.dwColor = 0xffffffff;
+		g_render->SetMode(RM_INTERFACE);
+		g_texman->DrawSprite(texture, 0, white,
+			(float) g_env.envInputs.mouse_x, (float) g_env.envInputs.mouse_y,
+			vec2d((float) timeGetTime() * 0.005f)); // turns like the crosshair on the map did
+	}
+}
+
 static void RenderFrame(bool thumbnail)
 {
 	assert(g_level);
@@ -122,6 +162,8 @@ static void RenderFrame(bool thumbnail)
 	{
 		g_level->Render();
 	}
+
+	DrawAimCursor();
 
 	// check if print screen key is pressed; read the frame before SwapBuffers makes the back buffer undefined
 	static char _oldRQ = 0;
@@ -383,6 +425,7 @@ bool ZodApp::Pre()
 
 	// set up the environment
 	g_env.nNeedCursor  = 0;
+	g_env.hideCursor   = false;
 	g_env.minimized    = false;
 
 	GC_Sound::_countMax = g_conf.s_maxchanels.GetInt();

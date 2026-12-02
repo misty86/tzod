@@ -1630,6 +1630,11 @@ void Level::RenderInternal(const FRECT &world, const std::vector<vec2d> *viewers
 		float xmax = std::min(_sx, world.right);
 		float ymax = std::min(_sy, world.bottom);
 
+		// With one viewer, what he cannot see (behind walls) is taken out of the light map after all
+		// lights are drawn: a tank around the corner stays dark while the beam of its headlights is
+		// seen where it reaches the open space. Otherwise lights of tanks out of sight are skipped.
+		bool viewMask = viewers && 1 == viewers->size() && g_conf.g_lightshadows.Get();
+
 		FOREACH( GetList(LIST_lights), GC_Light, pLight )
 		{
 			assert(!pLight->IsKilled());
@@ -1640,10 +1645,22 @@ void Level::RenderInternal(const FRECT &world, const std::vector<vec2d> *viewers
 				pLight->GetPos().y - pLight->GetRenderRadius() < ymax )
 			{
 				// another tank behind a wall stays dark: its headlights would give it away
-				if( viewers && pLight->NeedsLineOfSight() && !IsVisibleFrom(*viewers, pLight->GetTraceOrigin()) )
+				if( viewers && !viewMask && pLight->NeedsLineOfSight() && !IsVisibleFrom(*viewers, pLight->GetTraceOrigin()) )
 					continue;
 				pLight->Shine();
 			}
+		}
+
+		if( viewMask )
+		{
+			const vec2d &eye = viewers->front();
+			float reach = 0;
+			reach = std::max(reach, (vec2d(world.left, world.top) - eye).len());
+			reach = std::max(reach, (vec2d(world.right, world.top) - eye).len());
+			reach = std::max(reach, (vec2d(world.left, world.bottom) - eye).len());
+			reach = std::max(reach, (vec2d(world.right, world.bottom) - eye).len());
+			if( GC_Light::DrawWallShadows(eye, reach) )
+				g_render->ShadowsDarken();
 		}
 
 		// stencil shadows have hard edges; blurring the light map makes them gradual

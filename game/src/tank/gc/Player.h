@@ -170,6 +170,7 @@ public:
 	virtual ~GC_PlayerLocal();
 
 	void SelectFreeProfile();
+	bool IsAimToMouse() const { return _aimToMouse; }
 	void ReadControllerStateAndStepPredicted(VehicleState &vs, float dt);
 
 	virtual unsigned short GetNetworkID() const;
