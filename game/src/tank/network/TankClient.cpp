@@ -398,6 +398,7 @@ void TankClient::ClStartGame(Peer *from, int task, const Variant &arg)
 	_epoch = 0;
 	_frameNext = 0;
 	_eventsReceived = 0;
+	SetStartingInputDelay();
 
 
 //	g_level->PauseLocal(false);
@@ -754,6 +755,7 @@ void TankClient::Update()
 
 		bool first = !_gameStarted;
 		_gameStarted = true;
+		SetStartingInputDelay(); // a returning player starts from cl_latency otherwise
 		_peer->Post(SV_POST_RESYNC_DONE, Variant(_resyncEpoch));
 		_peer->Resume();
 
@@ -761,6 +763,22 @@ void TankClient::Update()
 		{
 			INVOKE(eventStartGame) ();
 		}
+	}
+}
+
+// The auto latency starts from cl_latency (0) and climbs one frame per stall, so the first seconds
+// of a game, and of a return, stuttered. Start from what the measured round trip needs instead.
+void TankClient::SetStartingInputDelay()
+{
+	if( !_peer || !g_conf.cl_autolatency.Get() || g_conf.sv_fps.GetFloat() <= 0 )
+		return;
+	float frameMs = 1000.0f / g_conf.sv_fps.GetFloat();
+	int needed = (int) ceilf((float) _peer->GetRoundTripTime() / frameMs) + 1;
+	needed = __min(needed, g_conf.sv_fps.GetInt()); // the auto latency's own limit
+	if( needed > g_level->_netLatency )
+	{
+		TRACE("cl: input delay %d -> %d frames (round trip %u ms)", g_level->_netLatency, needed, _peer->GetRoundTripTime());
+		g_level->_netLatency = needed;
 	}
 }
 

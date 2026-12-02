@@ -50,6 +50,7 @@ public:
 	void RunEvents();
 	ControlPacketVector _recentCtrl; // the last packets sent, repeated in every unreliable bundle
 	void PostControl(const ControlPacket &cp);
+	void SetStartingInputDelay();
 	DWORD _waitStart;         // waiting for a frame since (diagnostics)
 	bool _gameStarted;
 
