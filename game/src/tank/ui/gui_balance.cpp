@@ -48,7 +48,7 @@ BalanceDlg::BalanceDlg(Window *parent)
 
 	_list = DefaultListBox::Create(this);
 	_list->Move(20, 56);
-	_list->Resize(440, 354);
+	_list->Resize(440, 330);
 	_list->SetTabPos(1, 300);
 	_list->eventChangeCurSel.bind(&BalanceDlg::OnSelect, this);
 
@@ -56,6 +56,8 @@ BalanceDlg::BalanceDlg(Window *parent)
 	const BalanceVar *vars = GetBalanceVars(&count);
 	for( size_t i = 0; i < count; ++i )
 		_list->GetData()->AddItem(vars[i].name, i);
+
+	_desc = Text::Create(this, 20, 395, "", alignTextLT);
 
 	Text::Create(this, 20, 425, g_lang.balance_value.Get(), alignTextLT);
 	_value = Edit::Create(this, 120, 422, 120);
@@ -119,6 +121,7 @@ void BalanceDlg::OnSelect(int index)
 		char buf[32];
 		_snprintf_s(buf, _TRUNCATE, "%g", *vars[index].value);
 		_value->SetText(buf);
+		_desc->SetText(vars[index].desc);
 	}
 }
 

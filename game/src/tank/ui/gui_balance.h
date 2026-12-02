@@ -15,6 +15,7 @@ class BalanceDlg : public Dialog
 	DefaultListBox *_list;
 	Edit           *_value;
 	Text           *_status;
+	Text           *_desc;   // what the selected parameter does
 	float           _timeRefresh;
 
 public:
