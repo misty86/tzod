@@ -87,20 +87,20 @@ enum enumZOrder
 #define SPEED_SMOKE          vec2d(0, -40.0f)
 
 // повреждение от снарядов
-#define DAMAGE_ROCKET_AK47 bal::rockets_damage
-#define DAMAGE_BULLET bal::minigun_damage
-#define DAMAGE_PLAZMA bal::plazma_damage
-#define DAMAGE_TANKBULLET bal::cannon_damage
-#define DAMAGE_BFGCORE bal::bfg_damage
-#define DAMAGE_FIRE bal::zippo_damage
-#define DAMAGE_FIRE_HIT bal::zippo_damage_hit
-#define DAMAGE_ACBULLET bal::autocannon_damage
-#define DAMAGE_GAUSS bal::gauss_damage
-#define DAMAGE_GAUSS_FADE bal::gauss_damage_fade
-#define DAMAGE_DISK_MIN bal::ripper_damage_min
-#define DAMAGE_DISK_MAX bal::ripper_damage_max
-#define DAMAGE_DISK_FADE bal::ripper_damage_fade
-#define DAMAGE_RAM_ENGINE bal::ram_damage
+#define DAMAGE_ROCKET_AK47 (bal::base_damage * bal::rockets_damage)
+#define DAMAGE_BULLET (bal::base_damage * bal::minigun_damage)
+#define DAMAGE_PLAZMA (bal::base_damage * bal::plazma_damage)
+#define DAMAGE_TANKBULLET (bal::base_damage * bal::cannon_damage)
+#define DAMAGE_BFGCORE (bal::base_damage * bal::bfg_damage)
+#define DAMAGE_FIRE (bal::base_damage * bal::zippo_damage)
+#define DAMAGE_FIRE_HIT (bal::base_damage * bal::zippo_damage_hit)
+#define DAMAGE_ACBULLET (bal::base_damage * bal::autocannon_damage)
+#define DAMAGE_GAUSS (bal::base_damage * bal::gauss_damage)
+#define DAMAGE_GAUSS_FADE (bal::base_damage * bal::gauss_damage_fade)
+#define DAMAGE_DISK_MIN (bal::base_damage * bal::ripper_damage_min)
+#define DAMAGE_DISK_MAX (bal::base_damage * bal::ripper_damage_max)
+#define DAMAGE_DISK_FADE (bal::base_damage * bal::ripper_damage_fade)
+#define DAMAGE_RAM_ENGINE (bal::base_damage * bal::ram_damage)
 
 
 // скорость анимации

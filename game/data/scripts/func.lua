@@ -57,7 +57,7 @@ end
 local function apply_balance(cls, v)
  local b, p = balance, cls .. "_"
  if not b or not b[p.."health"] then return end -- a class without balance entries keeps its own numbers
- v.health     = b[p.."health"]
+ v.health     = b[p.."health"] * b.base_health -- a share of the base HP
  v.percussion = b[p.."percussion"]
  v.fragility  = b[p.."fragility"]
  v.mass       = b[p.."mass"]

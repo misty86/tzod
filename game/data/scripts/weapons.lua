@@ -3,7 +3,8 @@
 -------------------------------------------------------------------------------
 
 -- helper functions
--- h is the health of a default tank with this weapon (balance.<weapon>_health)
+-- h is the health of a default tank with this weapon as a share of balance.base_health
+-- (balance.<weapon>_health); veh.health is already default_health * base_health
 local function adjust_health(veh, h)
   veh.health = veh.health * (h / balance.default_health)
 end

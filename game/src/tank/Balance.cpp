@@ -60,6 +60,8 @@ void LoadBalance(const char *fileName)
 		SaveBalance(fileName); // no file: the original numbers, written out so there is a file to edit
 		return;
 	}
+	std::vector<std::pair<std::string, float> > values;
+	bool hasBase = false;
 	char line[256];
 	while( fgets(line, sizeof(line), f) )
 	{
@@ -67,12 +69,28 @@ void LoadBalance(const char *fileName)
 		float value;
 		if( 2 != sscanf(line, " %63[a-z_0-9] = %f", name, &value) )
 			continue; // comments and empty lines
+		values.push_back(std::make_pair(std::string(name), value));
+		hasBase = hasBase || 0 == strncmp(name, "base_", 5);
+	}
+	fclose(f);
+
+	for( size_t i = 0; i < values.size(); ++i )
+	{
+		const std::string &name = values[i].first;
+		float value = values[i].second;
+		if( !hasBase )
+		{
+			// an older file: absolute numbers, now shares of base_damage (50) and base_health (100)
+			if( std::string::npos != name.find("_damage") )
+				value /= 50;
+			else if( name.size() > 7 && 0 == name.compare(name.size() - 7, 7, "_health") )
+				value /= 100;
+		}
 		if( const BalanceVar *var = FindBalanceVar(name) )
 			*var->value = value;
 		else
-			TRACE("balance: unknown parameter '%s' in %s", name, fileName);
+			TRACE("balance: unknown parameter '%s' in %s", name.c_str(), fileName);
 	}
-	fclose(f);
 	UpdateLuaBalance();
 }
 
