@@ -25,6 +25,7 @@ static const size_t MAX_NAME_LENGTH = 64;  // skin and class names
 static const size_t MAX_CHAT_LENGTH = 256;
 static const size_t SNAPSHOT_CHUNK  = 16384; // compressed it must stay below the 64K entity limit
 static const DWORD  RESYNC_TIMEOUT  = 20000; // ms
+static const DWORD  DESYNC_RESYNC_INTERVAL = 10000; // ms; a desync found sooner waits, it does not go away by itself
 static const size_t REPEATED_FRAMES = 8;     // frames repeated in every unreliable bundle
 static const unsigned int MAX_AHEAD = 1000;  // a client cannot send packets further ahead than this
 
@@ -85,6 +86,7 @@ TankServer::TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announc
   , _resyncStart(0)
   , _returningId(0)
   , _balanceChangedDuringResync(false)
+  , _lastDesyncResync(0)
   , _gameInfo(info)
   , _announcer(announcer)
 {
@@ -825,8 +827,13 @@ void TankServer::SvChecksum(Peer *from, int task, const Variant &arg)
 	}
 	else if( it->second != cs.value )
 	{
+		// A real desync shows again in the next checksums, so a pause between resyncs only delays
+		// the repair; it keeps a broken or cheating client from freezing the game all the time.
+		if( _lastDesyncResync && timeGetTime() - _lastDesyncResync < DESYNC_RESYNC_INTERVAL )
+			return;
 		// who is right does not matter: everybody loads the host's world
 		TRACE("sv: checksums differ at frame %u (client %u)", cs.frame, who->id);
+		_lastDesyncResync = timeGetTime();
 		BeginResync(NULL);
 	}
 }

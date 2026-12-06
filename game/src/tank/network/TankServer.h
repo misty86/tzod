@@ -63,6 +63,7 @@ class TankServer
 	std::vector<unsigned short> _leftDuringResync; // announced once the resync is over
 	bool  _balanceChangedDuringResync;
 	std::map<unsigned int, DWORD> _checksums; // frame -> the first checksum received for it
+	DWORD _lastDesyncResync;  // when a desync last started a resync (0 - never)
 
 	BalanceList _balance;     // the host's values; every peer gets them on connect and before a resync
 
