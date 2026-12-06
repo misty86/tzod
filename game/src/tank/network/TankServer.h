@@ -62,6 +62,7 @@ class TankServer
 	unsigned short _returningId; // 0 if the returning player is gone
 	std::vector<unsigned short> _leftDuringResync; // announced once the resync is over
 	bool  _balanceChangedDuringResync;
+	std::map<unsigned int, DWORD> _checksums; // frame -> the first checksum received for it
 
 	BalanceList _balance;     // the host's values; every peer gets them on connect and before a resync
 
@@ -98,6 +99,7 @@ class TankServer
 	void SvAddBot(Peer *from, int task, const Variant &arg);
 	void SvPlayerInfo(Peer *from, int task, const Variant &arg);
 	void SvResyncDone(Peer *from, int task, const Variant &arg);
+	void SvChecksum(Peer *from, int task, const Variant &arg);
 
 public:
 	TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announcer);

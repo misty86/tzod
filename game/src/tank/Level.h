@@ -304,6 +304,9 @@ public:
 	void SaveSnapshot(std::vector<char> &result);
 	void LoadSnapshot(const std::vector<char> &data, unsigned short localId);
 
+	// a cheap fingerprint of the world compared between peers to detect a desync
+	DWORD GetChecksum() const;
+
 private:
 	void Serialize(const SafePtr<FS::Stream> &stream, bool snapshot);
 	void Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsigned short localId);

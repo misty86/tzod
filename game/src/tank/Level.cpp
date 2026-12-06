@@ -478,6 +478,31 @@ void Level::Unserialize(const char *fileName)
 	Unserialize(stream, false, 0);
 }
 
+static void HashBytes(DWORD &h, const void *data, size_t size)
+{
+	for( size_t i = 0; i < size; ++i )
+		h = (h ^ ((const unsigned char *) data)[i]) * 16777619; // FNV-1a
+}
+
+DWORD Level::GetChecksum() const
+{
+	// the random sequence diverges as soon as anything random differs; the tanks catch the rest
+	DWORD h = 2166136261;
+	HashBytes(h, &_seed, sizeof(_seed));
+	FOREACH( GetList(LIST_players), GC_Player, p )
+	{
+		if( p->IsKilled() ) continue;
+		int score = p->GetScore();
+		HashBytes(h, &score, sizeof(score));
+		if( GC_Vehicle *v = p->GetVehicle() )
+		{
+			float state[] = { v->GetPos().x, v->GetPos().y, v->GetDirection().x, v->GetDirection().y, v->GetHealth() };
+			HashBytes(h, state, sizeof(state));
+		}
+	}
+	return h;
+}
+
 void Level::SaveSnapshot(std::vector<char> &result)
 {
 	SafePtr<FS::MemoryStream> stream(new FS::MemoryStream());

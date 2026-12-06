@@ -839,6 +839,14 @@ bool TankClient::RecvControl(ControlPacketVector &result)
 		return false;
 	}
 
+	// Every peer has the same world here: all frames before this one and all events stamped
+	// with it are applied. A different checksum means a desync; the server resynchronizes.
+	if( _peer && _frameNext > 0 && 0 == _frameNext % CHECKSUM_INTERVAL )
+	{
+		WorldChecksum cs = { _epoch, _frameNext, g_level->GetChecksum() };
+		_peer->Post(SV_POST_CHECKSUM, Variant(cs));
+	}
+
 	result.swap(it->second.ctrl);
 	_frames.erase(it);
 	++_frameNext;

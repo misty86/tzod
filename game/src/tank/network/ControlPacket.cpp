@@ -20,6 +20,8 @@ VARIANT_IMPLEMENT_TYPE(FrameBundle) STD_VECTOR;
 
 VARIANT_IMPLEMENT_TYPE(EventStamp) RAW;
 
+VARIANT_IMPLEMENT_TYPE(WorldChecksum) RAW;
+
 ///////////////////////////////////////////////////////////////////////////////
 
 ControlPacket::ControlPacket()

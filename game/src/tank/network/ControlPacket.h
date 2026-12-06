@@ -116,6 +116,15 @@ struct EventStamp
 	bool counted;              // counted in FrameMsg::eventsBefore (sent to every player)
 };
 
+// client -> server: the world before frame 'frame' (Level::GetChecksum)
+struct WorldChecksum
+{
+	int epoch;
+	unsigned int frame;
+	DWORD value;
+};
+
+VARIANT_DECLARE_TYPE(WorldChecksum);
 VARIANT_DECLARE_TYPE(ControlBundle);
 VARIANT_DECLARE_TYPE(FrameMsg);
 VARIANT_DECLARE_TYPE(FrameBundle);

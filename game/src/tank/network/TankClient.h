@@ -36,6 +36,7 @@ public:
 	int _epoch;
 	std::map<unsigned int, FrameMsg> _frames;
 	unsigned int _frameNext;  // the next frame to apply
+	static const unsigned int CHECKSUM_INTERVAL = 32; // frames
 	unsigned int _eventsReceived;
 	struct PendingEvent
 	{

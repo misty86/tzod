@@ -208,6 +208,7 @@ REFLECTION_BEGIN(LangCache)
 	VAR_STR( net_msg_player_timeout, "%s is not responding and has been disconnected" )
 	VAR_STR( net_msg_player_returning, "%s is returning. Synchronizing..." )
 	VAR_STR( net_msg_resync_done, "Synchronized" )
+	VAR_STR( net_msg_desync, "The game went out of sync. Synchronizing..." )
 	VAR_STR( net_msg_host_left, "The host has left the game. Press Esc to return to the menu." )
 
 

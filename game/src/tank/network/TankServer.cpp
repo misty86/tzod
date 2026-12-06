@@ -224,6 +224,7 @@ void TankServer::OnConnect(ENetPeer *enetPeer)
 	cl.RegisterHandler(SV_POST_ADDBOT, VariantTypeId<BotDesc>(), CreateDelegate(&TankServer::SvAddBot, this));
 	cl.RegisterHandler(SV_POST_PLAYERINFO, VariantTypeId<PlayerDesc>(), CreateDelegate(&TankServer::SvPlayerInfo, this));
 	cl.RegisterHandler(SV_POST_RESYNC_DONE, VariantTypeId<int>(), CreateDelegate(&TankServer::SvResyncDone, this));
+	cl.RegisterHandler(SV_POST_CHECKSUM, VariantTypeId<WorldChecksum>(), CreateDelegate(&TankServer::SvChecksum, this));
 
 	cl.descValid = false;
 	cl.ready = false;
@@ -722,17 +723,26 @@ void TankServer::BeginResync(PeerServer *returning)
 	}
 	if( !host )
 	{
-		Reject(returning, g_lang.net_msg_game_in_progress.Get());
+		if( returning )
+			Reject(returning, g_lang.net_msg_game_in_progress.Get());
 		return;
 	}
 
-	TRACE("sv: player %u '%s' returns; resync %d", returning->id, returning->desc.nick.c_str(), _resyncEpoch + 1);
-	returning->returning = true;
-	_returningId = returning->id;
+	if( returning )
+	{
+		TRACE("sv: player %u '%s' returns; resync %d", returning->id, returning->desc.nick.c_str(), _resyncEpoch + 1);
+		returning->returning = true;
+		_returningId = returning->id;
+		BroadcastTextMessage(Format(g_lang.net_msg_player_returning.Get(), returning->desc.nick));
+	}
+	else
+	{
+		TRACE("sv: desync; resync %d", _resyncEpoch + 1);
+		BroadcastTextMessage(g_lang.net_msg_desync.Get());
+	}
 	_resync = true;
 	_resyncStart = timeGetTime();
-
-	BroadcastTextMessage(Format(g_lang.net_msg_player_returning.Get(), returning->desc.nick));
+	_checksums.clear();
 
 	// the snapshot is taken after the last frame sent
 	EventStamp stamp = { _framesSent, false };
@@ -799,6 +809,28 @@ void TankServer::ChangeBalance(const std::string &name, float value)
 		BroadcastEvent(CL_POST_BALANCE, Variant(change)); // the host's own client applies it too
 }
 
+void TankServer::SvChecksum(Peer *from, int task, const Variant &arg)
+{
+	PeerServer *who = static_cast<PeerServer *>(from);
+	const WorldChecksum &cs = arg.Value<WorldChecksum>();
+	if( !_gameStarted || _resync || !who->descValid || who->dead || cs.epoch != _resyncEpoch || cs.frame > _framesSent )
+		return; // stale, or a frame nobody has yet
+
+	std::map<unsigned int, DWORD>::iterator it = _checksums.find(cs.frame);
+	if( _checksums.end() == it )
+	{
+		_checksums[cs.frame] = cs.value;
+		while( _checksums.size() > 64 )
+			_checksums.erase(_checksums.begin());
+	}
+	else if( it->second != cs.value )
+	{
+		// who is right does not matter: everybody loads the host's world
+		TRACE("sv: checksums differ at frame %u (client %u)", cs.frame, who->id);
+		BeginResync(NULL);
+	}
+}
+
 void TankServer::SvResyncDone(Peer *from, int task, const Variant &arg)
 {
 	PeerServer *who = static_cast<PeerServer *>(from);
@@ -854,6 +886,10 @@ void TankServer::CheckResyncComplete()
 			BroadcastEvent(CL_POST_PLAYERBACK, Variant(_returningId));
 		}
 		_returningId = 0;
+	}
+	else
+	{
+		BroadcastTextMessage(g_lang.net_msg_resync_done.Get()); // PLAYERBACK says it otherwise
 	}
 
 	_frameWaitStart = timeGetTime();
