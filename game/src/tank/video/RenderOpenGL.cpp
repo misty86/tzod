@@ -41,6 +41,8 @@ class RenderOpenGL : public IRender
 	SIZE   _sizeWindow;
 	RECT   _rtViewport;
 	BOOL   _bDisplayChanged;
+	bool    _fullscreen;
+	DEVMODE _fullscreenMode;
 
 	HGLRC  _hRC;
 	HDC    _hDC;
@@ -111,6 +113,7 @@ private:
 	virtual void ShadowsEnd();
 	virtual void ShadowsOff();
 	virtual void ShadowsDarken();
+	virtual void OnActivateApp(bool active);
 	virtual void BlurLight(float step);
 
 private:
@@ -127,6 +130,7 @@ private:
 RenderOpenGL::RenderOpenGL()
 {
 	_bDisplayChanged = FALSE;
+	_fullscreen = false;
 	_hWnd   = NULL;
 	_hRC    = NULL;
 	_hDC    = NULL;
@@ -169,6 +173,22 @@ void RenderOpenGL::_cleanup()
 	{
 		ChangeDisplaySettings(NULL, 0);
 		_bDisplayChanged = FALSE;
+	}
+}
+
+void RenderOpenGL::OnActivateApp(bool active)
+{
+	if( !_fullscreen || !_hWnd )
+		return;
+	if( active && !_bDisplayChanged )
+	{
+		_bDisplayChanged = DISP_CHANGE_SUCCESSFUL == ChangeDisplaySettings(&_fullscreenMode, CDS_FULLSCREEN);
+	}
+	else if( !active && _bDisplayChanged )
+	{
+		ChangeDisplaySettings(NULL, 0);
+		_bDisplayChanged = FALSE;
+		ShowWindow(_hWnd, SW_MINIMIZE); // the game window would cover the desktop otherwise
 	}
 }
 
@@ -218,6 +238,8 @@ bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 		}
 
 		_bDisplayChanged = TRUE;
+		_fullscreen = true;
+		_fullscreenMode = dm;
 	}
 	else
 	{

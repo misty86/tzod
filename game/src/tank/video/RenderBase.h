@@ -118,6 +118,10 @@ interface IRender
 	virtual void ShadowsUnmark() {} // DrawFan calls between this and ShadowsEnd are lit after all
 	virtual void ShadowsEnd() {}
 	virtual void ShadowsOff() {}
+
+	// the application lost or got the focus (Alt+Tab): a fullscreen renderer gives the desktop
+	// its own display mode back meanwhile
+	virtual void OnActivateApp(bool active) {}
 	virtual void ShadowsDarken() {} // after ShadowsEnd: removes all light from the marked pixels
 
 	// softens the light map of the current viewport (RM_LIGHT): sharp shadow edges become gradual

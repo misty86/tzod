@@ -82,6 +82,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		return DefWindowProc(hWnd, message, wParam, lParam); // restores the keyboard focus
 	} break;
 
+	case WM_ACTIVATEAPP:
+		if( g_render )
+			g_render->OnActivateApp(FALSE != wParam);
+		break;
+
 	case WM_SIZE:
 		if( g_render && SIZE_MINIMIZED != wParam ) // a minimized window has a 0x0 client area
 		{
