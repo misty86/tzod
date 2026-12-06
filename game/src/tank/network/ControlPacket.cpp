@@ -6,6 +6,20 @@
 VARIANT_IMPLEMENT_TYPE(ControlPacket) RAW;
 VARIANT_IMPLEMENT_TYPE(ControlPacketVector) STD_VECTOR;
 
+VARIANT_IMPLEMENT_TYPE(ControlBundle)
+{
+	return s & value.epoch & value.seq & value.packets;
+}
+
+VARIANT_IMPLEMENT_TYPE(FrameMsg)
+{
+	return s & value.epoch & value.index & value.eventsBefore & value.ctrl;
+}
+
+VARIANT_IMPLEMENT_TYPE(FrameBundle) STD_VECTOR;
+
+VARIANT_IMPLEMENT_TYPE(EventStamp) RAW;
+
 ///////////////////////////////////////////////////////////////////////////////
 
 ControlPacket::ControlPacket()

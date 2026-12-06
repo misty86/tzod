@@ -18,6 +18,10 @@ public:
 	bool IsEmpty() const;
 	bool HasError() const { return _error; } // malformed input; the stream cannot be used any more
 
+	// message transport (ENet): the serialized bytes go out as packets, received packets come in
+	void TakeOutput(std::vector<char> &out) { out.swap(_buffer); _buffer.clear(); }
+	void Feed(const void *data, size_t size) { _buffer.insert(_buffer.end(), (const char *) data, (const char *) data + size); }
+
 	int Send(SOCKET s, size_t *outSent = NULL); // returns 0 or a WSA error code; outSent is always set
 	enum { RECV_ERROR = -1, RECV_CLOSED = 0, RECV_WOULDBLOCK = -2 };
 	int Recv(SOCKET s);                         // number of bytes received or one of RECV_*

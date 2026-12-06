@@ -161,7 +161,7 @@ enum enumZOrder
 //-----------------------------------------------------------------------------
 // Совместимость
 
-#define TXT_VERSION      "Tank: Zone of Death (1.51.3)"
+#define TXT_VERSION      "Tank: Zone of Death (1.51.3 UDP)"
 #define TXT_WNDCLASS     "TankMainWindow"
 
 // версия  файла  Save  для  первичной  проверки на корректность.

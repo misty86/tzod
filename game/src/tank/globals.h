@@ -105,6 +105,7 @@ struct CmdLineOptions
 	float delay;            // --delay <s>         apply --host/--join after <s> seconds of intro instead of at once
 	bool autoDrive;         // --autodrive         hold the W key down (test aid)
 	int fakeLag;            // --fakelag <ms>      delay outgoing control packets (test aid)
+	int fakeLoss;           // --fakeloss <percent> drop received UDP datagrams (test aid)
 };
 
 extern CmdLineOptions g_cmdline;

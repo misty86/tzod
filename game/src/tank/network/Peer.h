@@ -2,41 +2,30 @@
 
 #pragma once
 
-
-#include "Socket.h"
 #include "Variant.h"
-
-/*
-struct
-{
-	int       taskId;
-	int       func;
-	int       type;   // 0 - post; 1 - send; 2 - reply
-	Variant   arg;    // if type==0 || type==1 then arg else result
-}
-*/
+#include "NetHost.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
+// A connection over ENet. Post() is reliable and ordered (one zlib stream per direction, like the
+// TCP version); PostUnreliable() may be lost or arrive out of order and bypasses Pause().
 class Peer : public RefCounted
 {
 public:
-	Peer(SOCKET s);
+	Peer(NetHost *host, ENetPeer *peer);
 	virtual ~Peer();
 
 	void Close();
-	int Connect(const sockaddr_in *addr);
 	Delegate<void(Peer *, int errorCode)> eventDisconnect;
 
 	size_t GetSentRecent() { size_t tmp = _sentRecent; _sentRecent = 0; return tmp; }
 	size_t GetPending() const { return _pendingCalls.size(); }
 	size_t GetTrafficIn() const { return _in.GetTraffic(); }
 	size_t GetTrafficOut() const { return _out.GetTraffic(); }
+	unsigned int GetRoundTripTime() const { return _peer ? _peer->roundTripTime : 0; }
 
 	void Post(int func, const Variant &arg);
-	void Send(int func, const Variant &arg, Delegate<void(const Variant &)> onResult);
-
-	void Reply(const Variant &result, int taskId);
+	void PostUnreliable(int func, const Variant &arg);
 
 	typedef Delegate<void(Peer *from, int taskId, const Variant &arg)> HandlerProc;
 	void RegisterHandler(int func, Variant::TypeId argType, HandlerProc handler);
@@ -46,13 +35,16 @@ public:
 
 	bool IsClosed() const { return _closed || _disconnected; }
 
+	// NetHost
+	void OnReceive(const void *data, size_t size, int channel);
+	void OnDisconnected();
+
 private:
-	void OnSocketEvent();
 	void ProcessInput();
-	bool TrySend();
 	void Disconnect(int err);
 
-	Socket _socket;
+	NetHost  *_host;
+	ENetPeer *_peer;
 
 	DataStream _in;
 	DataStream _out;
@@ -75,10 +67,8 @@ private:
 
 	size_t _sentRecent;
 	bool _paused;
-	bool _readyToSend;
 	bool _closed;        // Close() was called; nothing is sent or dispatched any more
 	bool _disconnected;  // eventDisconnect has fired
-	int  _sendError;     // a send failed; reported from the next OnSocketEvent
 };
 
 // end of file

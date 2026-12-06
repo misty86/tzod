@@ -38,6 +38,11 @@ add_library(oggvorbis STATIC ${OGGVORBIS_SOURCES})
 target_include_directories(oggvorbis PUBLIC src/oggvorbis/include PRIVATE src/oggvorbis/vorbis)
 target_compile_definitions(oggvorbis PRIVATE _LIB)
 
+# ENet 1.3.18 (from the master branch): the UDP transport of the network game
+add_library(enet STATIC src/enet/callbacks.c src/enet/compress.c src/enet/host.c src/enet/list.c
+	src/enet/packet.c src/enet/peer.c src/enet/protocol.c src/enet/win32.c)
+target_include_directories(enet PUBLIC src/enet/include)
+
 ###############################################################################
 # the game
 
@@ -57,7 +62,7 @@ if(TZOD_NETWORK_DEBUG)
 endif()
 target_precompile_headers(tank PRIVATE src/tank/stdafx.h)
 set_source_files_properties(src/tank/Md5.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-target_link_libraries(tank PRIVATE lua zlib oggvorbis
+target_link_libraries(tank PRIVATE lua zlib oggvorbis enet
 	winmm dxguid dsound dinput8 comctl32 ws2_32 opengl32 shell32 user32 gdi32 advapi32 ole32)
 # Saved games store notification handlers as raw code addresses (GC_Object::Serialize):
 # with address space randomization a save could not be loaded after a reboot.

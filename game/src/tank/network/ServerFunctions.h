@@ -5,7 +5,7 @@
 enum ServerFunction
 {
 	SV_POST_TEXTMESSAGE,  // std::string
-	SV_POST_CONTROL,      // ControlPacket
+	SV_POST_CONTROL,      // ControlBundle -- reliable: one packet; unreliable: the last few again
 	SV_POST_PLAYERREADY,  // bool
 	SV_POST_ADDBOT,       // BotDesc
 	SV_POST_PLAYERINFO,   // PlayerDesc

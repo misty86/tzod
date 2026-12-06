@@ -1624,7 +1624,7 @@ void GC_Weap_Zippo::TimeStepFixed(float dt)
 
 			for(; _timeShot > 0; _timeShot -= _timeReload )
 			{
-				vec2d a(GetDirection());
+				vec2d a(GetDirectionReal()); // GetDirection() is the visual one, predicted differently on each peer
 				a *= (1 - g_level->net_frand(0.2f));
 
 				GC_FireSpark *tmp = new GC_FireSpark(GetPos() + a * 18.0f, 
