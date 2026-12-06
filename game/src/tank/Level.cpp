@@ -1245,8 +1245,11 @@ void Level::AutoLatency(float dt, bool starved)
 		// waiting is our fault only if the server was waiting for our packet; otherwise another
 		// player is late and a bigger reserve on our side would not help
 		if( g_client->WasLastRecently() )
+		{
 			_autoLatencyStarve += dt;
-		_autoLatencyIdle = 0;
+			_autoLatencyIdle = 0;
+		}
+		// else another player stalls the game: neither a reason to raise our delay nor to keep it
 	}
 	else
 	{

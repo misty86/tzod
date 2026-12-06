@@ -51,6 +51,7 @@ class TankServer
 	unsigned int _eventsSent;    // stamped events counted in FrameMsg::eventsBefore
 	std::deque<FrameMsg> _recentFrames; // repeated in every unreliable frame bundle
 	DWORD _frameWaitStart;    // when the server started waiting for the current frame
+	DWORD _othersReadyTick;   // when the current frame lacked only one packet (0 - not yet)
 	bool _gameStarted;
 	bool _shutDown;
 

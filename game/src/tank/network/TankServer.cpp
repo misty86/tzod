@@ -77,6 +77,7 @@ TankServer::TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announc
   , _framesSent(0)
   , _eventsSent(0)
   , _frameWaitStart(0)
+  , _othersReadyTick(0)
   , _gameStarted(false)
   , _shutDown(false)
   , _resync(false)
@@ -378,10 +379,17 @@ void TankServer::TrySendFrames(PeerServer *last)
 	while( !_resync && !_shutDown && _connectedCount > 0 )
 	{
 		unsigned int f = _framesSent;
+		size_t missing = 0;
 		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 		{
 			if( (*it)->descValid && !(*it)->pending.count(f) )
-				return; // still waiting for somebody
+				++missing;
+		}
+		if( missing )
+		{
+			if( 1 == missing && !_othersReadyTick )
+				_othersReadyTick = timeGetTime(); // from now on everybody waits for one player
+			return;
 		}
 
 		FrameMsg frame;
@@ -451,8 +459,12 @@ void TankServer::TrySendFrames(PeerServer *last)
 			}
 		}
 
-		if( first && last && _connectedCount > 1 )
-			last->Post(CL_POST_YOUARELAST, Variant(true)); // everybody else was waiting for this player
+		// Only when the others really waited for this player. Every frame has a last packet; blaming
+		// its sender every time made all players raise their input delay when one of them stalled.
+		DWORD frameMs = (DWORD) (1000.0f / __max(1.0f, g_conf.sv_fps.GetFloat()));
+		if( first && last && _connectedCount > 1 && _othersReadyTick && timeGetTime() - _othersReadyTick > frameMs )
+			last->Post(CL_POST_YOUARELAST, Variant(true));
+		_othersReadyTick = 0;
 		first = false;
 
 		// How often the peer's packet for the next frame was already here: the clients trim their
@@ -731,6 +743,7 @@ void TankServer::BeginResync(PeerServer *returning)
 	++_resyncEpoch;
 	_framesSent = 0;
 	_eventsSent = 0;
+	_othersReadyTick = 0;
 	_recentFrames.clear();
 	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 	{
