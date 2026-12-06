@@ -7,6 +7,9 @@
 #pragma once
 
 #define BALANCE_VARS(X) \
+	/* common multipliers for quick tuning */ \
+	X(damage_factor,            1,   "Множитель всего урона по танкам (2 - вдвое больнее)") \
+	X(health_factor,            1,   "Множитель HP всех танков (с оружием тоже), с появления танка") \
 	/* vehicle classes (data/scripts/vehicles.lua); applied when a tank appears */ \
 	X(default_health,         400,   "Стандартный танк: HP без оружия") \
 	X(heavy_health,           600,   "Тяжёлый танк: HP без оружия") \

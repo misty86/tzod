@@ -20,6 +20,8 @@
 #include "turrets.h"
 #include "Weapons.h"
 
+#include "Balance.h"
+
 #include "config/Config.h"
 #include "config/Language.h"
 
@@ -329,7 +331,7 @@ void GC_VehicleBase::SetClass(const VehicleClass &vc)
 	_maxLinSpeed = vc.maxLinSpeed;
 	_maxRotSpeed = vc.maxRotSpeed;
 
-	SetMaxHP(vc.health);
+	SetMaxHP(vc.health * bal::health_factor);
 }
 
 void GC_VehicleBase::SetMaxHP(float hp)
@@ -587,7 +589,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 	assert(!IsKilled());
 
 	DamageDesc dd;
-	dd.damage = damage;
+	dd.damage = damage * bal::damage_factor;
 	dd.hit    = hit;
 	dd.from   = from;
 
