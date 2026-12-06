@@ -42,6 +42,10 @@ TankClient::TankClient(void)
   , _eventsReceived(0)
   , _stampValid(false)
   , _waitStart(0)
+  , _statStart(0)
+  , _statWaits(0)
+  , _statWaitMs(0)
+  , _statWaitMax(0)
   , _lastArrivalTick(0)
   , _hostLeft(false)
   , _snapshotRequested(false)
@@ -824,6 +828,25 @@ bool TankClient::RecvControl(ControlPacketVector &result)
 		if( waited > 100 )
 			TRACE("net: waited %u ms for frame %u (rtt %u ms)", waited, _frameNext, _peer ? _peer->GetRoundTripTime() : 0);
 		_waitStart = 0;
+		if( waited >= 10 ) // shorter ones are invisible: less than a frame of the screen
+		{
+			++_statWaits;
+			_statWaitMs += waited;
+			_statWaitMax = __max(_statWaitMax, waited);
+		}
+	}
+
+	// the small stalls make the game jerky without showing above: a summary every 10 s
+	DWORD now = timeGetTime();
+	if( !_statStart )
+		_statStart = now;
+	else if( now - _statStart >= 10000 )
+	{
+		if( _statWaits )
+			TRACE("net: %u waits for frames in %u s, %u ms in total, longest %u ms; input delay %d frames, rtt %u ms",
+				_statWaits, (now - _statStart) / 1000, _statWaitMs, _statWaitMax, g_level->_netLatency, _peer ? _peer->GetRoundTripTime() : 0);
+		_statStart = now;
+		_statWaits = _statWaitMs = _statWaitMax = 0;
 	}
 
 	// Level::Step applies one packet to every human player

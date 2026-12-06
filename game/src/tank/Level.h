@@ -267,6 +267,7 @@ public:
 	float _autoLatencyStarve;
 	float _autoLatencyIdle;
 	float _autoLatencyHold;
+	float _autoLatencyNoLower; // after a raise: the delay just left was too short, do not return to it soon
 	void AutoLatency(float dt, bool starved);
 	bool  _safeMode;
 

@@ -53,6 +53,8 @@ public:
 	void PostControl(const ControlPacket &cp);
 	void SetStartingInputDelay();
 	DWORD _waitStart;         // waiting for a frame since (diagnostics)
+	DWORD _statStart;         // waits for frames over the last 10 s, written to the log
+	unsigned int _statWaits, _statWaitMs, _statWaitMax;
 	bool _gameStarted;
 
 	void OnDisconnect(Peer *, int err);

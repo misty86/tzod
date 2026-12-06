@@ -277,6 +277,7 @@ Level::Level()
   , _autoLatencyStarve(0)
   , _autoLatencyIdle(0)
   , _autoLatencyHold(0)
+  , _autoLatencyNoLower(0)
   , _locationsX(0)
   , _locationsY(0)
   , _sx(0)
@@ -369,6 +370,7 @@ void Level::Clear()
 	_autoLatencyStarve = 0;
 	_autoLatencyIdle = 0;
 	_autoLatencyHold = 0;
+	_autoLatencyNoLower = 0;
 	_limitHit = false;
 	_frozen = false;
 	_gameType = -1;
@@ -1264,6 +1266,7 @@ void Level::AutoLatency(float dt, bool starved)
 		return;
 
 	_autoLatencyHold -= dt;
+	_autoLatencyNoLower -= dt;
 
 	if( starved )
 	{
@@ -1297,8 +1300,11 @@ void Level::AutoLatency(float dt, bool starved)
 	{
 		newLatency = latency + 1;          // 200 ms of waiting for our own packets: add one
 		_autoLatencyHold = 1.5f;           // let the pipeline fill before judging again
+		// Lowering every 10 s until the game stalls and raising again made a stall every
+		// 10-15 s; the shorter delay has just proved too short, keep the spare frame for a while.
+		_autoLatencyNoLower = 30.0f;
 	}
-	else if( _autoLatencyIdle > 5.0f && latency > 0 )
+	else if( _autoLatencyIdle > 5.0f && latency > 0 && _autoLatencyNoLower <= 0 )
 	{
 		newLatency = latency - 1;          // 5 s of being ahead: try a shorter delay
 		_autoLatencyHold = 5.0f;           // the server statistic spans about 4 s
