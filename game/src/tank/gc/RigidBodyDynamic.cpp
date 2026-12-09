@@ -4,6 +4,7 @@
 #include "RigidBodyDinamic.h"
 #include "Projectiles.h"
 #include "Sound.h"
+#include "Effects.h"
 
 #include "fs/SaveFile.h"
 #include "fs/MapFile.h"
@@ -468,14 +469,11 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 
 		if( nd > 3 )
 		{
-			if( nd > 10 )
-				PLAY(SND_Impact2, it->o);
-			else
-				PLAY(SND_Impact1, it->o);
+			fx::Sound(nd > 10 ? SND_Impact2 : SND_Impact1, it->o);
 		}
 		else if( it->total_tp > 10 )
 		{
-			PLAY(SND_Slide1, it->o);
+			fx::Sound(SND_Slide1, it->o);
 		}
 
 		it->obj1_d->Release();

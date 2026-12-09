@@ -13,6 +13,7 @@
 #include "GameClasses.h"
 #include "Camera.h"
 #include "particles.h"
+#include "Effects.h"
 #include "pickup.h"
 #include "indicators.h"
 #include "sound.h"
@@ -136,8 +137,6 @@ void GC_VehicleVisualDummy::Draw() const
 
 void GC_VehicleVisualDummy::TimeStepFixed(float dt)
 {
-	static const TextureCache track("cat_track");
-
 	if( _moveSound && !(g_level->GetEditorMode() || g_level->_limitHit) )
 	{
 		_moveSound->MoveTo(GetPos());
@@ -170,32 +169,8 @@ void GC_VehicleVisualDummy::TimeStepFixed(float dt)
 	if( g_conf.g_particles.Get() && CheckFlags(GC_FLAG_VEHICLEDUMMY_TRACKS) )
 	{
 		vec2d tmp(GetDirection().y, -GetDirection().x);
-		vec2d trackL_new = GetPos() + tmp*15;
-		vec2d trackR_new = GetPos() - tmp*15;
-
-		vec2d e = trackL_new - trackL;
-		float len = e.len();
-		e /= len;
-		while( _trackPathL < len )
-		{
-			GC_Particle *p = new GC_Particle(trackL + e * _trackPathL, vec2d(0,0), track, 12, e);
-			p->SetZ(Z_WATER);
-			p->SetFade(true);
-			_trackPathL += _trackDensity;
-		}
-		_trackPathL -= len;
-
-		e   = trackR_new - trackR;
-		len = e.len();
-		e  /= len;
-		while( _trackPathR < len )
-		{
-			GC_Particle *p = new GC_Particle(trackR + e * _trackPathR, vec2d(0, 0), track, 12, e);
-			p->SetZ(Z_WATER);
-			p->SetFade(true);
-			_trackPathR += _trackDensity;
-		}
-		_trackPathR -= len;
+		fx::TrackMarks(trackL, GetPos() + tmp*15, _trackDensity, _trackPathL);
+		fx::TrackMarks(trackR, GetPos() - tmp*15, _trackDensity, _trackPathR);
 	}
 
 	UpdateLight();
@@ -203,8 +178,6 @@ void GC_VehicleVisualDummy::TimeStepFixed(float dt)
 
 void GC_VehicleVisualDummy::TimeStepFloat(float dt)
 {
-	static const TextureCache smoke("particle_smoke");
-
 	//
 	// spawn damage smoke
 	//
@@ -217,7 +190,7 @@ void GC_VehicleVisualDummy::TimeStepFloat(float dt)
 		float smoke_dt = 1.0f / (60.0f * (1.0f - _parent->GetHealth() / (_parent->GetHealthMax() * 0.5f)));
 		for(; _time_smoke > 0; _time_smoke -= smoke_dt)
 		{
-			(new GC_Particle(GetPos() + vrand(frand(24.0f)), SPEED_SMOKE, smoke, 1.5f))->_time = frand(1.0f);
+			fx::DamageSmoke(GetPos());
 		}
 	}
 
@@ -599,15 +572,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 
 	SetHealthCur(GetHealth() - dd.damage);
 
-	FOREACH( g_level->GetList(LIST_cameras), GC_Camera, pCamera )
-	{
-		if( !pCamera->GetPlayer() ) continue;
-		if( this == pCamera->GetPlayer()->GetVehicle() )
-		{
-			pCamera->Shake(GetHealth() <= 0 ? 2.0f : dd.damage / GetHealthMax());
-			break;
-		}
-	}
+	fx::DamageShake(this, GetHealth() <= 0 ? 2.0f : dd.damage / GetHealthMax());
 
 	if( GetHealth() <= 0 )
 	{
@@ -655,7 +620,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 			if( from->GetVehicle() )
 			{
 				_snprintf_s(score, _TRUNCATE, "%d", from->GetScore());
-				new GC_Text_ToolTip(from->GetVehicle()->GetPos(), score, font);
+				fx::FloatingText(from->GetVehicle()->GetPos(), score, font);
 			}
 		}
 		else if( GetOwner() )
@@ -663,7 +628,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 			_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_died.Get().c_str(), GetOwner()->GetNick().c_str());
 			GetOwner()->SetScore(GetOwner()->GetScore() - 1);
 			_snprintf_s(score, _TRUNCATE, "%d", GetOwner()->GetScore());
-			new GC_Text_ToolTip(GetPos(), score, "font_digits_red");
+			fx::FloatingText(GetPos(), score, "font_digits_red");
 		}
 
 		{

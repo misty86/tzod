@@ -33,6 +33,7 @@
 #include "indicators.h"
 #include "particles.h"
 #include "Sound.h"
+#include "Effects.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -248,7 +249,7 @@ void GC_Player::TimeStepFixed(float dt)
 				pBestPoint = points[g_level->net_rand() % points.size()];
 			}
 
-			new GC_Text_ToolTip(pBestPoint->GetPos(), _nick, "font_default");
+			fx::FloatingText(pBestPoint->GetPos(), _nick, "font_default");
 
 
 			_vehicle = /*WrapRawPtr*/(new GC_Tank_Light(pBestPoint->GetPos().x, pBestPoint->GetPos().y));
@@ -632,7 +633,7 @@ void GC_PlayerLocal::ReadControllerStateAndStepPredicted(VehicleState &vs, float
 		bool tmp = g_env.envInputs.IsKeyPressed(_keyLight);
 		if( tmp && !_lastLightKeyState && g_conf.sv_nightmode.Get() )
 		{
-			PLAY(SND_LightSwitch, GetVehicle()->GetPos());
+			fx::Sound(SND_LightSwitch, GetVehicle()->GetPos());
 			_lastLightsState = !_lastLightsState;
 		}
 		_lastLightKeyState = tmp;

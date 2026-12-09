@@ -20,6 +20,7 @@
 #include "player.h"
 #include "projectiles.h"
 #include "particles.h"
+#include "Effects.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -136,7 +137,7 @@ void GC_Turret::SelectTarget(const SafePtr<GC_Vehicle> &target)
 	_jobManager.UnregisterMember(this);
 	_target = target;
 	_state   = TS_ATACKING;
-	PLAY(SND_TargetLock, GetPos());
+	fx::Sound(SND_TargetLock, GetPos());
 }
 
 void GC_Turret::TargetLost()
@@ -426,8 +427,6 @@ void GC_TurretCannon::Fire()
 
 void GC_TurretCannon::TimeStepFixed(float dt)
 {
-	static const TextureCache tex("particle_smoke");
-
 	GC_Turret::TimeStepFixed(dt);
 	_timeReload -= dt;
 
@@ -437,8 +436,7 @@ void GC_TurretCannon::TimeStepFixed(float dt)
 		_time_smoke_dt += dt;
 		for( ;_time_smoke_dt > 0; _time_smoke_dt -= 0.025f )
 		{
-			new GC_Particle(GetPos() + vec2d(_dir) * 33.0f,
-				SPEED_SMOKE + vec2d(_dir) * 50, tex, frand(0.3f) + 0.2f);
+			fx::TurretSmoke(GetPos() + vec2d(_dir) * 33.0f, vec2d(_dir));
 		}
 	}
 }
@@ -492,7 +490,7 @@ void GC_TurretBunker::WakeUp()
 {
 	_jobManager.UnregisterMember(this);
 	_state = TS_WAKING_UP;
-	PLAY(SND_TuretWakeUp, GetPos());
+	fx::Sound(SND_TuretWakeUp, GetPos());
 }
 
 void GC_TurretBunker::WakeDown()
@@ -508,12 +506,7 @@ bool GC_TurretBunker::TakeDamage(float damage, const vec2d &hit, GC_Player *from
 		return GC_Turret::TakeDamage(damage, hit, from);
 	}
 
-	if( rand() < 128 )
-		PLAY(SND_Hit1, hit);
-	else if( rand() < 128 )
-		PLAY(SND_Hit3, hit);
-	else if( rand() < 128 )
-		PLAY(SND_Hit5, hit);
+	fx::HitSound(hit, 128);
 
 	return false;
 }
@@ -618,7 +611,7 @@ void GC_TurretBunker::TimeStepFixed(float dt)
 		}
 		else
 		{
-			PLAY(SND_TuretWakeDown, GetPos());
+			fx::Sound(SND_TuretWakeDown, GetPos());
 			_state = TS_WAKING_DOWN;
 			_weaponSprite->SetVisible(false);
 		}
@@ -702,8 +695,6 @@ void GC_TurretMinigun::Fire()
 
 void GC_TurretMinigun::TimeStepFixed(float dt)
 {
-	static const TextureCache tex("particle_1");
-
 	GC_TurretBunker::TimeStepFixed(dt);
 
 	if( _firing )
@@ -718,7 +709,7 @@ void GC_TurretMinigun::TimeStepFixed(float dt)
 			float ang = _dir + g_level->net_frand(0.1f) - 0.05f;
 			vec2d a(_dir);
 			new GC_Bullet(GetPos() + a * 31.9f, vec2d(ang) * SPEED_BULLET, this, NULL, false );
-			new GC_Particle(GetPos() + a * 31.9f, a * (400 + frand(400.0f)), tex, frand(0.06f) + 0.03f);
+			fx::TurretSpark(GetPos() + a * 31.9f, a);
 		}
 
 		_firing = false;

@@ -14,6 +14,7 @@
 
 #include "Sound.h"
 #include "Particles.h"
+#include "Effects.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -860,21 +861,7 @@ void GC_Wall::Serialize(SaveFile &f)
 
 void GC_Wall::OnDestroy()
 {
-	static const TextureCache tex("particle_smoke");
-
-	PLAY(SND_WallDestroy, GetPos());
-
-	if( g_conf.g_particles.Get() )
-	{
-		for( int n = 0; n < 5; ++n )
-		{
-			(new GC_Brick_Fragment_01( GetPos() + vrand(GetRadius()),
-				vec2d(frand(100.0f) - 50, -frand(100.0f))
-			))->SetShadow(true);
-		}
-		new GC_Particle(GetPos(), SPEED_SMOKE, tex, frand(0.2f) + 0.3f);
-	}
-
+	fx::WallDestroy(GetPos(), GetRadius(), true);
 	GC_RigidBodyStatic::OnDestroy();
 }
 
@@ -883,23 +870,8 @@ bool GC_Wall::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 	if( !GC_RigidBodyStatic::TakeDamage(damage, hit, from) && GetHealthMax() > 0 )
 	{
 		SetFrame((GetFrameCount()-1)-int((float)(GetFrameCount()-1)*GetHealth()/GetHealthMax()));
-		if( g_conf.g_particles.Get() && damage >= DAMAGE_BULLET )
-		{
-			vec2d v = hit - GetPos();
-			if( fabsf(v.x) > fabsf(v.y) )
-			{
-				v.x = v.x > 0 ? 50.0f : -50.0f;
-				v.y = 0;
-			}
-			else
-			{
-				v.x = 0;
-				v.y = v.y > 0 ? 50.0f : -50.0f;
-			}
-			v += vrand(25);
-
-			(new GC_Brick_Fragment_01(hit, v))->SetShadow(true);
-		}
+		if( damage >= DAMAGE_BULLET )
+			fx::WallChip(hit, GetPos());
 		return false;
 	}
 	return true;
@@ -1122,12 +1094,7 @@ bool GC_Wall_Concrete::TakeDamage(float damage, const vec2d &hit, GC_Player *fro
 {
 	if( damage >= DAMAGE_BULLET )
 	{
-		if( rand() < 256 )
-			PLAY(SND_Hit1, hit);
-		else if( rand() < 256 )
-			PLAY(SND_Hit3, hit);
-		else if( rand() < 256 )
-			PLAY(SND_Hit5, hit);
+		fx::HitSound(hit, 256);
 	}
 	return false;
 }

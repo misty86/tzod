@@ -15,6 +15,7 @@
 #include "Camera.h"
 #include "Player.h"
 #include "Vehicle.h"
+#include "GameClasses.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -49,6 +50,178 @@ namespace fx
 void Sound(enumSoundTemplate sound, const vec2d &pos)
 {
 	PLAY(sound, pos);
+}
+
+void SoundAttached(enumSoundTemplate sound, GC_Actor *actor)
+{
+	new GC_Sound_link(sound, SMODE_PLAY, actor);
+}
+
+void CannonSmoke(const vec2d &muzzle, const vec2d &dir)
+{
+	static const TextureCache tex("particle_smoke");
+	new GC_Particle(muzzle + dir * 26.0f, SPEED_SMOKE + dir * 50.0f, tex, frand(0.3f) + 0.2f);
+}
+
+void RamJet(const vec2d &pos, const vec2d &dir, const vec2d &velocity)
+{
+	static const TextureCache tex1("particle_fire2");
+	static const TextureCache tex2("particle_yellow");
+	static const TextureCache tex3("particle_fire");
+
+	// primary
+	{
+		const vec2d &a = dir;
+		vec2d emitter = pos - a * 20.0f;
+		for( int i = 0; i < 29; ++i )
+		{
+			float time = frand(0.05f) + 0.02f;
+			float t = frand(6.0f) - 3.0f;
+			vec2d dx(-a.y * t, a.x * t);
+			new GC_Particle(emitter + dx, velocity - a * frand(800.0f) - dx / time, fabs(t) > 1.5 ? tex1 : tex2, time);
+		}
+	}
+
+	// secondary
+	for( float l = -1; l < 2; l += 2 )
+	{
+		vec2d a = Vec2dAddDirection(dir, vec2d(l * 0.15f));
+		vec2d emitter = pos - a * 15.0f + vec2d( -a.y, a.x) * l * 17.0f;
+		for( int i = 0; i < 10; i++ )
+		{
+			float time = frand(0.05f) + 0.02f;
+			float t = frand(2.5f) - 1.25f;
+			vec2d dx(-a.y * t, a.x * t);
+			new GC_Particle(emitter + dx, velocity - a * frand(600.0f) - dx / time, tex3, time);
+		}
+	}
+}
+
+void HitSound(const vec2d &hit, int chance)
+{
+	if( rand() < chance )
+		PLAY(SND_Hit1, hit);
+	else if( rand() < chance )
+		PLAY(SND_Hit3, hit);
+	else if( rand() < chance )
+		PLAY(SND_Hit5, hit);
+}
+
+void FloatingText(const vec2d &pos, const string_t &text, const char *font)
+{
+	new GC_Text_ToolTip(pos, text, font);
+}
+
+void PickupRespawn(const vec2d &pos)
+{
+	static const TextureCache tex1("particle_1");
+
+	PLAY(SND_puRespawn, pos);
+	for( int n = 0; n < 50; ++n )
+	{
+		vec2d a(PI2 * (float) n / 50);
+		new GC_Particle(pos + a * 25, a * 25, tex1, frand(0.5f) + 0.1f);
+	}
+}
+
+void ShieldHit(const vec2d &pos, const vec2d &hit, const vec2d &velocity)
+{
+	static const TextureCache tex("particle_3");
+
+	PLAY(rand() % 2 ? SND_InvHit1 : SND_InvHit2, pos);
+	vec2d dir = (hit - pos).Normalize();
+	vec2d p   = vec2d(dir.y, -dir.x);
+	for( int i = 0; i < 7; i++ )
+	{
+		new GC_Particle(pos + dir * 26.0f + p * (float) (i<<1), velocity, tex, frand(0.4f)+0.1f);
+		new GC_Particle(pos + dir * 26.0f - p * (float) (i<<1), velocity, tex, frand(0.4f)+0.1f);
+	}
+}
+
+void TrackMarks(const vec2d &from, const vec2d &to, float density, float &path)
+{
+	static const TextureCache track("cat_track");
+
+	vec2d e = to - from;
+	float len = e.len();
+	e /= len;
+	while( path < len )
+	{
+		GC_Particle *p = new GC_Particle(from + e * path, vec2d(0,0), track, 12, e);
+		p->SetZ(Z_WATER);
+		p->SetFade(true);
+		path += density;
+	}
+	path -= len;
+}
+
+void DamageSmoke(const vec2d &pos)
+{
+	static const TextureCache smoke("particle_smoke");
+	(new GC_Particle(pos + vrand(frand(24.0f)), SPEED_SMOKE, smoke, 1.5f))->_time = frand(1.0f);
+}
+
+void DamageShake(const GC_Vehicle *veh, float level)
+{
+	FOREACH( g_level->GetList(LIST_cameras), GC_Camera, pCamera )
+	{
+		if( !pCamera->GetPlayer() ) continue;
+		if( veh == pCamera->GetPlayer()->GetVehicle() )
+		{
+			pCamera->Shake(level);
+			break;
+		}
+	}
+}
+
+void WallDestroy(const vec2d &pos, float radius, bool smoke)
+{
+	static const TextureCache tex("particle_smoke");
+
+	PLAY(SND_WallDestroy, pos);
+
+	if( g_conf.g_particles.Get() )
+	{
+		for( int n = 0; n < 5; ++n )
+		{
+			(new GC_Brick_Fragment_01(pos + vrand(radius), vec2d(frand(100.0f) - 50, -frand(100.0f))))->SetShadow(true);
+		}
+		if( smoke )
+			new GC_Particle(pos, SPEED_SMOKE, tex, frand(0.2f) + 0.3f);
+	}
+}
+
+void WallChip(const vec2d &hit, const vec2d &center)
+{
+	if( !g_conf.g_particles.Get() )
+		return;
+
+	vec2d v = hit - center;
+	if( fabsf(v.x) > fabsf(v.y) )
+	{
+		v.x = v.x > 0 ? 50.0f : -50.0f;
+		v.y = 0;
+	}
+	else
+	{
+		v.x = 0;
+		v.y = v.y > 0 ? 50.0f : -50.0f;
+	}
+	v += vrand(25);
+
+	(new GC_Brick_Fragment_01(hit, v))->SetShadow(true);
+}
+
+void TurretSmoke(const vec2d &muzzle, const vec2d &dir)
+{
+	static const TextureCache tex("particle_smoke");
+	new GC_Particle(muzzle, SPEED_SMOKE + dir * 50, tex, frand(0.3f) + 0.2f);
+}
+
+void TurretSpark(const vec2d &muzzle, const vec2d &dir)
+{
+	static const TextureCache tex("particle_1");
+	new GC_Particle(muzzle, dir * (400 + frand(400.0f)), tex, frand(0.06f) + 0.03f);
 }
 
 void StandardExplosion(const vec2d &pos)

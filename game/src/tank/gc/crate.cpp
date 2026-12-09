@@ -6,6 +6,7 @@
 #include "Sound.h"
 
 #include "particles.h"
+#include "Effects.h"
 #include "config/Config.h"
 #include "functions.h"
 
@@ -44,18 +45,7 @@ GC_Crate::~GC_Crate()
 
 void GC_Crate::OnDestroy()
 {
-	PLAY(SND_WallDestroy, GetPos());
-
-	if( g_conf.g_particles.Get() )
-	{
-		for( int n = 0; n < 5; ++n )
-		{
-			(new GC_Brick_Fragment_01( GetPos() + vrand(GetRadius()),
-				vec2d(frand(100.0f) - 50, -frand(100.0f))
-				))->SetShadow(true);
-		}
-	}
-
+	fx::WallDestroy(GetPos(), GetRadius(), false);
 	GC_RigidBodyDynamic::OnDestroy();
 }
 

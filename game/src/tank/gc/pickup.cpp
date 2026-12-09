@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "Sound.h"
 #include "particles.h"
+#include "Effects.h"
 
 #include "Weapons.h"
 
@@ -123,14 +124,7 @@ void GC_Pickup::Respawn()
 {
 	SetRespawn(false);
 	SetVisible(true);
-	PLAY(SND_puRespawn, GetPos());
-
-	static const TextureCache tex1("particle_1");
-	for( int n = 0; n < 50; ++n )
-	{
-		vec2d a(PI2 * (float) n / 50);
-		new GC_Particle(GetPos() + a * 25, a * 25, tex1, frand(0.5f) + 0.1f);
-	}
+	fx::PickupRespawn(GetPos());
 }
 
 bool GC_Pickup::Disappear()
@@ -347,7 +341,7 @@ void GC_pu_Health::Attach(GC_Actor *actor)
 
 	static_cast<GC_RigidBodyStatic*>(actor)->SetHealthCur(
 		static_cast<GC_RigidBodyStatic*>(actor)->GetHealthMax() );
-	PLAY(SND_Pickup, GetPos());
+	fx::Sound(SND_Pickup, GetPos());
 
 	Disappear();
 }
@@ -442,7 +436,7 @@ void GC_pu_Shield::Attach(GC_Actor *actor)
 	SetTexture("shield");
 	SetShadow(false);
 
-	PLAY(SND_Inv, GetPos());
+	fx::Sound(SND_Inv, GetPos());
 }
 
 void GC_pu_Shield::Detach()
@@ -467,7 +461,7 @@ void GC_pu_Shield::TimeStepFixed(float dt)
 		{
 			if( !GetBlinking() )
 			{
-				PLAY(SND_InvEnd, GetPos());
+				fx::Sound(SND_InvEnd, GetPos());
 				SetBlinking(true);
 			}
 			SetOpacity( (PROTECT_TIME - GetTimeAttached()) / 2.0f );
@@ -492,8 +486,6 @@ void GC_pu_Shield::TimeStepFloat(float dt)
 
 void GC_pu_Shield::OnOwnerDamage(GC_Object *sender, void *param)
 {
-	static TextureCache tex("particle_3");
-
 	DamageDesc *pdd = reinterpret_cast<DamageDesc*>(param);
 	assert(NULL != pdd);
 	if( pdd->damage > 5 || 0 == rand() % 4 || 0 == _timeHit )
@@ -502,15 +494,7 @@ void GC_pu_Shield::OnOwnerDamage(GC_Object *sender, void *param)
 
 		_timeHit = 0.2f;
 
-		PLAY(rand() % 2 ? SND_InvHit1 : SND_InvHit2, pos);
-		vec2d dir = (pdd->hit - pos).Normalize();
-		vec2d p   = vec2d(dir.y, -dir.x);
-		vec2d v   = ((GC_Vehicle *) sender)->_lv;
-		for( int i = 0; i < 7; i++ )
-		{
-			new GC_Particle(pos + dir * 26.0f + p * (float) (i<<1), v, tex, frand(0.4f)+0.1f);
-			new GC_Particle(pos + dir * 26.0f - p * (float) (i<<1), v, tex, frand(0.4f)+0.1f);
-		}
+		fx::ShieldHit(pos, pdd->hit, ((GC_Vehicle *) sender)->_lv);
 	}
 	pdd->damage *= 0.25;
 }
@@ -582,7 +566,7 @@ void GC_pu_Shock::Attach(GC_Actor* actor)
 	assert(dynamic_cast<GC_RigidBodyStatic*>(actor));
 
 	GC_Pickup::Attach(actor);
-	PLAY(SND_ShockActivate, GetPos());
+	fx::Sound(SND_ShockActivate, GetPos());
 	SetTexture("explosion_g");
 }
 
@@ -742,7 +726,7 @@ void GC_pu_Booster::Attach(GC_Actor* actor)
 
 	if( NULL == w ) // disappear if actor is not a weapon.
 	{
-		PLAY(SND_B_End, actor->GetPos());
+		fx::Sound(SND_B_End, actor->GetPos());
 		Disappear();
 		return;
 	}
@@ -769,7 +753,7 @@ void GC_pu_Booster::Attach(GC_Actor* actor)
 	w->SetAdvanced(true);
 	w->Subscribe(NOTIFY_PICKUP_DISAPPEAR, this, (NOTIFYPROC) &GC_pu_Booster::OnWeaponDisappear);
 
-	PLAY(SND_B_Start, GetPos());
+	fx::Sound(SND_B_Start, GetPos());
 	assert(NULL == _sound);
 	_sound = WrapRawPtr(new GC_Sound_link(SND_B_Loop, SMODE_LOOP, this));
 
@@ -813,7 +797,7 @@ void GC_pu_Booster::TimeStepFixed(float dt)
 		assert(!GetCarrier()->IsKilled());
 		if( GetTimeAttached() > BOOSTER_TIME )
 		{
-			PLAY(SND_B_End, GetPos());
+			fx::Sound(SND_B_End, GetPos());
 			Disappear();
 		}
 	}

@@ -12,6 +12,7 @@
 #include "Indicators.h"
 #include "Projectiles.h"
 #include "Particles.h"
+#include "Effects.h"
 
 #include "Macros.h"
 #include "Level.h"
@@ -139,7 +140,7 @@ void GC_Weapon::Attach(GC_Actor *actor)
 	}
 
 
-	PLAY(SND_w_Pickup, GetPos());
+	fx::Sound(SND_w_Pickup, GetPos());
 
 	_fireEffect = WrapRawPtr(new GC_2dSprite());
 	_fireEffect->SetZ(Z_EXPLODE);
@@ -453,7 +454,7 @@ void GC_Weap_RocketLauncher::TimeStepFixed(float dt)
 		else if( _time >= _timeReload && !_reloaded )
 		{
 			_reloaded = true;
-			if( !_advanced) PLAY(SND_WeapReload, GetPos());
+			if( !_advanced) fx::Sound(SND_WeapReload, GetPos());
 		}
 	}
 
@@ -578,7 +579,7 @@ void GC_Weap_AutoCannon::Fire()
 				_fePos.Set(17.0f, 0);
 				_fireEffect->SetVisible(true);
 
-				PLAY(SND_ACShoot, GetPos());
+				fx::Sound(SND_ACShoot, GetPos());
 			}
 		}
 		else
@@ -592,7 +593,7 @@ void GC_Weap_AutoCannon::Fire()
 				if( _nshots == _nshots_total )
 				{
 					_firing = false;
-					new GC_Sound_link(SND_AC_Reload, SMODE_PLAY, this);
+					fx::SoundAttached(SND_AC_Reload, this);
 				}
 
 				float ax = dir.x * 17.0f - dy * dir.y;
@@ -606,7 +607,7 @@ void GC_Weap_AutoCannon::Fire()
 				_fePos.Set(17.0f, -dy);
 				_fireEffect->SetVisible(true);
 
-				PLAY(SND_ACShoot, GetPos());
+				fx::Sound(SND_ACShoot, GetPos());
 			}
 		}
 	}
@@ -738,8 +739,6 @@ void GC_Weap_Cannon::SetupAI(AIWEAPSETTINGS *pSettings)
 
 void GC_Weap_Cannon::TimeStepFixed(float dt)
 {
-	static const TextureCache tex("particle_smoke");
-
 	GC_Weapon::TimeStepFixed( dt );
 
 	if( GetCarrier() && _time_smoke > 0 )
@@ -750,7 +749,7 @@ void GC_Weap_Cannon::TimeStepFixed(float dt)
 		for( ;_time_smoke_dt > 0; _time_smoke_dt -= 0.025f )
 		{
 			vec2d a = Vec2dAddDirection(static_cast<GC_Vehicle*>(GetCarrier())->GetVisual()->GetDirection(), vec2d(_angleReal));
-			new GC_Particle(GetPosPredicted() + a * 26.0f, SPEED_SMOKE + a * 50.0f, tex, frand(0.3f) + 0.2f);
+			fx::CannonSmoke(GetPosPredicted(), a);
 		}
 	}
 }
@@ -1029,43 +1028,10 @@ void GC_Weap_Ram::SetupAI(AIWEAPSETTINGS *pSettings)
 
 void GC_Weap_Ram::TimeStepFloat(float dt)
 {
-	static const TextureCache tex1("particle_fire2");
-	static const TextureCache tex2("particle_yellow");
-	static const TextureCache tex3("particle_fire");
-
-
 	if( GetCarrier() && _firingCounter )
 	{
 		GC_Vehicle *veh = static_cast<GC_Vehicle *>(GetCarrier());
-		vec2d v = veh->GetVisual()->_lv;
-
-		// primary
-		{
-			const vec2d &a = GetDirection();
-			vec2d emitter = GetPosPredicted() - a * 20.0f;
-			for( int i = 0; i < 29; ++i )
-			{
-				float time = frand(0.05f) + 0.02f;
-				float t = frand(6.0f) - 3.0f;
-				vec2d dx(-a.y * t, a.x * t);
-				new GC_Particle(emitter + dx, v - a * frand(800.0f) - dx / time, fabs(t) > 1.5 ? tex1 : tex2, time);
-			}
-		}
-
-
-		// secondary
-		for( float l = -1; l < 2; l += 2 )
-		{
-			vec2d a = Vec2dAddDirection(GetDirection(), vec2d(l * 0.15f));
-			vec2d emitter = GetPosPredicted() - a * 15.0f + vec2d( -a.y, a.x) * l * 17.0f;
-			for( int i = 0; i < 10; i++ )
-			{
-				float time = frand(0.05f) + 0.02f;
-				float t = frand(2.5f) - 1.25f;
-				vec2d dx(-a.y * t, a.x * t);
-				new GC_Particle(emitter + dx, v - a * frand(600.0f) - dx / time, tex3, time);
-			}
-		}
+		fx::RamJet(GetPosPredicted(), GetDirection(), veh->GetVisual()->_lv);
 	}
 
 	GC_Weapon::TimeStepFloat(dt);
@@ -1197,7 +1163,7 @@ void GC_Weap_BFG::Fire()
 	{
 		if( !_advanced && 0 == _time_ready )
 		{
-			PLAY(SND_BfgInit, GetPos());
+			fx::Sound(SND_BfgInit, GetPos());
 			_time_ready = FLT_EPSILON;
 		}
 
@@ -1305,7 +1271,7 @@ void GC_Weap_Ripper::Fire()
 		const vec2d &a = GetDirectionReal();
 		new GC_Disk(GetPos() - a * 9.0f, a * SPEED_DISK + g_level->net_vrand(10),
 			GetCarrier(), GetCarrier()->GetOwner(), _advanced);
-		PLAY(SND_DiskFire, GetPos());
+		fx::Sound(SND_DiskFire, GetPos());
 		_time = 0;
 	}
 }

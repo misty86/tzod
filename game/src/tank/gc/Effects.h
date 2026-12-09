@@ -13,9 +13,35 @@
 
 #pragma once
 
+class GC_Actor;
+class GC_Vehicle;
+
 namespace fx
 {
 	void Sound(enumSoundTemplate sound, const vec2d &pos);
+	void SoundAttached(enumSoundTemplate sound, GC_Actor *actor); // follows the actor, plays once
+
+	// weapons
+	void CannonSmoke(const vec2d &muzzle, const vec2d &dir); // after a shot
+	void RamJet(const vec2d &pos, const vec2d &dir, const vec2d &velocity); // every frame while it pushes
+
+	void HitSound(const vec2d &hit, int chance); // a ricochet off armour, sometimes (chance of rand())
+	void FloatingText(const vec2d &pos, const string_t &text, const char *font); // a score, a nick
+
+	// pickups
+	void PickupRespawn(const vec2d &pos);
+	void ShieldHit(const vec2d &pos, const vec2d &hit, const vec2d &velocity);
+
+	// vehicles
+	void TrackMarks(const vec2d &from, const vec2d &to, float density, float &path); // path: the distance left from the last mark
+	void DamageSmoke(const vec2d &pos);
+	void DamageShake(const GC_Vehicle *veh, float level); // the camera of the player who drives it
+
+	// walls, crates and turrets
+	void WallDestroy(const vec2d &pos, float radius, bool smoke);
+	void WallChip(const vec2d &hit, const vec2d &center); // a brick piece flies off the side that was hit
+	void TurretSmoke(const vec2d &muzzle, const vec2d &dir);
+	void TurretSpark(const vec2d &muzzle, const vec2d &dir);
 
 	// explosions; the damage and the light are the explosion object's
 	void StandardExplosion(const vec2d &pos);
