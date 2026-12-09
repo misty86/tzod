@@ -7,9 +7,14 @@
 #include "constants.h"
 #include "config/Config.h"
 
+#include "Level.h"
+#include "Macros.h"
 #include "light.h"
 #include "sound.h"
 #include "particles.h"
+#include "Camera.h"
+#include "Player.h"
+#include "Vehicle.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -44,6 +49,88 @@ namespace fx
 void Sound(enumSoundTemplate sound, const vec2d &pos)
 {
 	PLAY(sound, pos);
+}
+
+void StandardExplosion(const vec2d &pos)
+{
+	static const TextureCache tex1("particle_1");
+	static const TextureCache tex2("particle_smoke");
+	static const TextureCache tex3("smallblast");
+
+	if( g_conf.g_particles.Get() )
+	{
+		for( int n = 0; n < 28; ++n )
+		{
+			// ring
+			float ang = frand(PI2);
+			new GC_Particle(pos, vec2d(ang) * 100, tex1, frand(0.5f) + 0.1f);
+
+			// smoke
+			ang = frand(PI2);
+			float d = frand(64.0f) - 32.0f;
+			(new GC_Particle(pos + vec2d(ang) * d, SPEED_SMOKE, tex2, 1.5f))->_time = frand(1.0f);
+		}
+		GC_Particle *p = new GC_Particle(pos, vec2d(0,0), tex3, 8.0f, vrand(1));
+		p->SetZ(Z_WATER);
+		p->SetFade(true);
+	}
+
+	PLAY(SND_BoomStandard, pos);
+}
+
+void BigExplosion(const vec2d &pos)
+{
+	static const TextureCache tex1("particle_1");
+	static const TextureCache tex2("particle_2");
+	static const TextureCache tex4("particle_trace");
+	static const TextureCache tex5("particle_smoke");
+	static const TextureCache tex6("bigblast");
+
+	if( g_conf.g_particles.Get() )
+	{
+		for( int n = 0; n < 80; ++n )
+		{
+			// ring
+			for( int i = 0; i < 2; ++i )
+			{
+				new GC_Particle(pos + vrand(frand(20.0f)), vrand((200.0f + frand(30.0f)) * 0.9f), tex1, frand(0.6f) + 0.1f);
+			}
+
+			vec2d a;
+
+			// dust
+			a = vrand(frand(40.0f));
+			new GC_Particle(pos + a, a * 2, tex2, frand(0.5f) + 0.25f);
+
+			// sparkles
+			a = vrand(1);
+			new GC_Particle(pos + a * frand(40.0f), a * frand(80.0f), tex4, frand(0.3f) + 0.2f, a);
+
+			// smoke
+			a = vrand(frand(48.0f));
+			(new GC_Particle(pos + a, SPEED_SMOKE + a * 0.5f, tex5, 1.5f))->_time = frand(1.0f);
+		}
+
+		GC_Particle *p = new GC_Particle(pos, vec2d(0,0), tex6, 20.0f, vrand(1));
+		p->SetZ(Z_WATER);
+		p->SetFade(true);
+	}
+
+	PLAY(SND_BoomBig, pos);
+}
+
+void ExplosionShake(const vec2d &pos, float radius)
+{
+	FOREACH( g_level->GetList(LIST_cameras), GC_Camera, pCamera )
+	{
+		if( !pCamera->GetPlayer() ) continue;
+		if( pCamera->GetPlayer()->GetVehicle() )
+		{
+			float level = 0.5f * (radius - (pos - pCamera->GetPlayer()->GetVehicle()->GetPos()).len() * 0.3f) / radius;
+			if( level > 0 )
+				pCamera->Shake(level);
+		}
+	}
 }
 
 void RocketTrail(const vec2d &pos, const vec2d &dir, float velocity, bool homing)

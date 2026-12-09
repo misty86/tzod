@@ -17,6 +17,11 @@ namespace fx
 {
 	void Sound(enumSoundTemplate sound, const vec2d &pos);
 
+	// explosions; the damage and the light are the explosion object's
+	void StandardExplosion(const vec2d &pos);
+	void BigExplosion(const vec2d &pos);
+	void ExplosionShake(const vec2d &pos, float radius); // the cameras of the players near it
+
 	// projectiles; the hits are only the look and the sound, the damage is the projectile's
 	void RocketTrail(const vec2d &pos, const vec2d &dir, float velocity, bool homing);
 	void BulletHit(const vec2d &hit, const vec2d &norm);

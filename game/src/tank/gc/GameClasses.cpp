@@ -23,6 +23,7 @@
 #include "Vehicle.h"
 #include "Sound.h"
 #include "particles.h"
+#include "Effects.h"
 
 /////////////////////////////////////////////////////////////
 
@@ -279,20 +280,7 @@ float GC_Explosion::CheckDamage(FIELD_TYPE &field, float dst_x, float dst_y, flo
 
 void GC_Explosion::Boom(float radius, float damage)
 {
-	FOREACH( g_level->GetList(LIST_cameras), GC_Camera, pCamera )
-	{
-		if( !pCamera->GetPlayer() ) continue;
-		if( pCamera->GetPlayer()->GetVehicle() )
-		{
-			float level = 0.5f * (radius - (GetPos() -
-				pCamera->GetPlayer()->GetVehicle()->GetPos()).len() * 0.3f) / radius;
-			//--------------------------
-			if( level > 0 )
-				pCamera->Shake(level);
-		}
-	}
-
-	///////////////////////////////////////////////////////////
+	fx::ExplosionShake(GetPos(), radius);
 
 	FIELD_TYPE field;
 
@@ -425,10 +413,6 @@ IMPLEMENT_SELF_REGISTRATION(GC_Boom_Standard)
 GC_Boom_Standard::GC_Boom_Standard(const vec2d &pos, GC_Player *owner)
   : GC_Explosion(owner)
 {
-	static const TextureCache tex1("particle_1");
-	static const TextureCache tex2("particle_smoke");
-	static const TextureCache tex3("smallblast");
-
 	_radius = 70;
 	_damage    = 150;
 
@@ -438,30 +422,10 @@ GC_Boom_Standard::GC_Boom_Standard(const vec2d &pos, GC_Player *owner)
 	SetTexture("explosion_o");
 	MoveTo( pos );
 
-	if( g_conf.g_particles.Get() )
-	{
-		for(int n = 0; n < 28; ++n)
-		{
-			//ring
-			float ang = frand(PI2);
-			new GC_Particle(pos, vec2d(ang) * 100, tex1, frand(0.5f) + 0.1f);
-
-			//smoke
-			ang = frand(PI2);
-			float d = frand(64.0f) - 32.0f;
-
-			(new GC_Particle(GetPos() + vec2d(ang) * d, SPEED_SMOKE, tex2, 1.5f))
-				->_time = frand(1.0f);
-		}
-		GC_Particle *p = new GC_Particle(GetPos(), vec2d(0,0), tex3, 8.0f, vrand(1));
-		p->SetZ(Z_WATER);
-		p->SetFade(true);
-	}
-
 	_light->SetRadius(_radius * 5);
 	_light->MoveTo(GetPos());
 
-	PLAY(SND_BoomStandard, GetPos());
+	fx::StandardExplosion(GetPos());
 }
 
 GC_Boom_Standard::GC_Boom_Standard(FromFile)
@@ -483,12 +447,6 @@ IMPLEMENT_SELF_REGISTRATION(GC_Boom_Big)
 GC_Boom_Big::GC_Boom_Big(const vec2d &pos, GC_Player *owner)
   : GC_Explosion(owner)
 {
-	static const TextureCache tex1("particle_1");
-	static const TextureCache tex2("particle_2");
-	static const TextureCache tex4("particle_trace");
-	static const TextureCache tex5("particle_smoke");
-	static const TextureCache tex6("bigblast");
-
 	_radius = 128;
 	_damage    = 90;
 
@@ -498,41 +456,10 @@ GC_Boom_Big::GC_Boom_Big(const vec2d &pos, GC_Player *owner)
 	SetTexture("explosion_big");
 	MoveTo( pos );
 
-	if( g_conf.g_particles.Get() )
-	{
-		for( int n = 0; n < 80; ++n )
-		{
-			//ring
-			for( int i = 0; i < 2; ++i )
-			{
-				new GC_Particle(GetPos() + vrand(frand(20.0f)),
-					vrand((200.0f + frand(30.0f)) * 0.9f), tex1, frand(0.6f) + 0.1f);
-			}
-
-			vec2d a;
-
-			//dust
-			a = vrand(frand(40.0f));
-			new GC_Particle(GetPos() + a, a * 2, tex2, frand(0.5f) + 0.25f);
-
-			// sparkles
-			a = vrand(1);
-			new GC_Particle(GetPos() + a * frand(40.0f), a * frand(80.0f), tex4, frand(0.3f) + 0.2f, a);
-
-			//smoke
-			a = vrand(frand(48.0f));
-			(new GC_Particle(GetPos() + a, SPEED_SMOKE + a * 0.5f, tex5, 1.5f))->_time = frand(1.0f);
-		}
-
-		GC_Particle *p = new GC_Particle(GetPos(), vec2d(0,0), tex6, 20.0f, vrand(1));
-		p->SetZ(Z_WATER);
-		p->SetFade(true);
-	}
-
 	_light->SetRadius(_radius * 5);
 	_light->MoveTo(GetPos());
 
-	PLAY(SND_BoomBig, GetPos());
+	fx::BigExplosion(GetPos());
 }
 
 GC_Boom_Big::GC_Boom_Big(FromFile)
