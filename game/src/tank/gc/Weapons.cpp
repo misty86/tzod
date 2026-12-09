@@ -125,32 +125,31 @@ void GC_Weapon::Attach(GC_Actor *actor)
 	SetVisible(true);
 	SetBlinking(false);
 
-	SetCrosshair();
-	if( _crosshair )
-	{
-		if( GC_Vehicle *veh = dynamic_cast<GC_Vehicle*>(GetCarrier()) )
-		{
-			_crosshair->SetVisible(ShowsMapCrosshair(veh));
-		}
-		else
-		{
-			_crosshair->SetVisible(false);
-		}
-	}
-
-
 	fx::Sound(SND_w_Pickup, GetPos());
-
-	_fireEffect = WrapRawPtr(new GC_2dSprite());
-	_fireEffect->SetZ(Z_EXPLODE);
-	_fireEffect->SetVisible(false);
 
 	MakeWeaponEffects();
 }
 
+bool GC_Weapon::ShowsCrosshair() const
+{
+	GC_Vehicle *veh = dynamic_cast<GC_Vehicle*>(GetCarrier());
+	return veh && ShowsMapCrosshair(veh);
+}
+
+// everything a carried weapon shows: the crosshair, the muzzle flash and its light, the turn sound
 void GC_Weapon::MakeWeaponEffects()
 {
 	_rotateSound = WrapRawPtr(new GC_Sound(SND_TowerRotate, SMODE_STOP, GetPos()));
+
+	SetCrosshair();
+	if( _crosshair )
+		_crosshair->SetVisible(ShowsCrosshair());
+
+	_fireEffect = WrapRawPtr(new GC_EffectSprite());
+	_fireEffect->SetZ(Z_EXPLODE);
+	_fireEffect->SetVisible(false);
+	SetupFireEffect();
+
 	_fireLight = WrapRawPtr(new GC_Light(GC_Light::LIGHT_POINT));
 	_fireLight->SetActive(false);
 }
@@ -228,7 +227,7 @@ void GC_Weapon::ProcessRotate(float dt)
 
 void GC_Weapon::SetCrosshair()
 {
-	_crosshair = WrapRawPtr(new GC_2dSprite());
+	_crosshair = WrapRawPtr(new GC_EffectSprite());
 	_crosshair->SetTexture("indicator_crosshair1");
 	_crosshair->SetZ(Z_VEHICLE_LABEL);
 }
@@ -258,8 +257,6 @@ void GC_Weapon::Serialize(SaveFile &f)
 	f.Serialize(_time);
 	f.Serialize(_timeStay);
 	f.Serialize(_timeReload);
-	f.Serialize(_crosshair);
-	f.Serialize(_fireEffect);
 	f.Serialize(_fixmeChAnimate);
 }
 
@@ -322,6 +319,11 @@ IMPLEMENT_SELF_REGISTRATION(GC_Weap_RocketLauncher)
 	return true;
 }
 
+void GC_Weap_RocketLauncher::SetupFireEffect()
+{
+	_fireEffect->SetTexture("particle_fire3");
+}
+
 void GC_Weap_RocketLauncher::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
@@ -334,8 +336,6 @@ void GC_Weap_RocketLauncher::Attach(GC_Actor *actor)
 	_nshots           = 0;
 	_nshots_total     = 6;
 	_time_shot        = 0.13f;
-
-	_fireEffect->SetTexture("particle_fire3");
 
 //return;
 //	veh->SetMaxHP(85);
@@ -505,11 +505,7 @@ void GC_Weap_AutoCannon::Attach(GC_Actor *actor)
 	_nshots_total = 30;
 	_time_shot = 0.135f;
 
-	GC_IndicatorBar *pIndicator = new GC_IndicatorBar("indicator_ammo", this,
-		(float *) &_nshots, (float *) &_nshots_total, LOCATION_BOTTOM);
-	pIndicator->SetInverse(true);
-
-	_fireEffect->SetTexture("particle_fire3");
+	MakeAmmoIndicator();
 
 //return;
 //	veh->SetMaxHP(80);
@@ -522,6 +518,25 @@ void GC_Weap_AutoCannon::Attach(GC_Actor *actor)
 
 //	veh->_MaxForvSpeed = 240;
 //	veh->_MaxBackSpeed = 160;
+}
+
+void GC_Weap_AutoCannon::MakeAmmoIndicator()
+{
+	GC_IndicatorBar *pIndicator = new GC_IndicatorBar("indicator_ammo", this,
+		(float *) &_nshots, (float *) &_nshots_total, LOCATION_BOTTOM);
+	pIndicator->SetInverse(true);
+}
+
+void GC_Weap_AutoCannon::RestoreEffects()
+{
+	GC_Weapon::RestoreEffects();
+	if( GetCarrier() )
+		MakeAmmoIndicator();
+}
+
+void GC_Weap_AutoCannon::SetupFireEffect()
+{
+	_fireEffect->SetTexture(_advanced ? "particle_fire4" : "particle_fire3");
 }
 
 void GC_Weap_AutoCannon::Detach()
@@ -674,6 +689,11 @@ GC_Weap_Cannon::GC_Weap_Cannon(float x, float y)
 	SetTexture("weap_cannon");
 }
 
+void GC_Weap_Cannon::SetupFireEffect()
+{
+	_fireEffect->SetTexture("particle_fire3");
+}
+
 void GC_Weap_Cannon::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
@@ -681,8 +701,6 @@ void GC_Weap_Cannon::Attach(GC_Actor *actor)
 	_timeReload    = bal::cannon_reload;
 	_time_smoke_dt = 0;
 	_time_smoke    = 0;
-
-	_fireEffect->SetTexture("particle_fire3");
 
 //return;
 //	veh->SetMaxHP(125);
@@ -725,7 +743,7 @@ void GC_Weap_Cannon::Fire()
 
 		if( !_advanced )
 		{
-			veh->ApplyImpulse( dir * (-80.0f) );
+			veh->ApplyImpulse( dir * (-bal::cannon_recoil) );
 		}
 
 		_time       = 0;
@@ -788,12 +806,16 @@ GC_Weap_Plazma::~GC_Weap_Plazma()
 {
 }
 
+void GC_Weap_Plazma::SetupFireEffect()
+{
+	_fireEffect->SetTexture("particle_plazma_fire");
+}
+
 void GC_Weap_Plazma::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
 	_timeReload = bal::plazma_reload;
-	_fireEffect->SetTexture("particle_plazma_fire");
 
 //return;
 //	veh->SetMaxHP(100);
@@ -847,12 +869,16 @@ GC_Weap_Gauss::GC_Weap_Gauss(float x, float y)
 	_feTime = 0.15f;
 }
 
+void GC_Weap_Gauss::SetupFireEffect()
+{
+	_fireEffect->SetTexture("particle_gaussfire");
+}
+
 void GC_Weap_Gauss::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
 	_timeReload = bal::gauss_reload;
-	_fireEffect->SetTexture("particle_gaussfire");
 
 //return;
 //	veh->SetMaxHP(70);
@@ -936,14 +962,12 @@ void GC_Weap_Ram::Attach(GC_Actor *actor)
 	MakeEngineEffects();
 
 	_fuel_max  = _fuel = 1.0f;
-	_fuel_rate = 0.2f;
-	_fuel_rep  = 0.1f;
+	_fuel_rate = bal::ram_fuel_use;
+	_fuel_rep  = bal::ram_fuel_regen;
 
 	_firingCounter = 0;
 	_bReady = true;
 
-	GC_IndicatorBar *pIndicator = new GC_IndicatorBar("indicator_fuel", this,
-		(float *) &_fuel, (float *) &_fuel_max, LOCATION_BOTTOM);
 
 //return;
 //	veh->SetMaxHP(350);
@@ -968,6 +992,8 @@ void GC_Weap_Ram::MakeEngineEffects()
 	_engineLight->SetIntensity(1.0f);
 	_engineLight->SetRadius(120);
 	_engineLight->SetActive(false);
+
+	new GC_IndicatorBar("indicator_fuel", this, &_fuel, &_fuel_max, LOCATION_BOTTOM);
 }
 
 void GC_Weap_Ram::RestoreEffects()
@@ -1232,15 +1258,28 @@ void GC_Weap_Ripper::UpdateDisk()
 	_diskSprite->SetDirection(vec2d(GetTimeAnimation() * 10));
 }
 
+// the disk ready to fly, shown on the gun
+void GC_Weap_Ripper::MakeDisk()
+{
+	_diskSprite = WrapRawPtr(new GC_EffectSprite());
+	_diskSprite->SetTexture("projectile_disk");
+	_diskSprite->SetZ(Z_PROJECTILE);
+	UpdateDisk();
+}
+
+void GC_Weap_Ripper::RestoreEffects()
+{
+	GC_Weapon::RestoreEffects();
+	if( GetCarrier() )
+		MakeDisk();
+}
+
 void GC_Weap_Ripper::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
 	_timeReload = bal::ripper_reload;
-	_diskSprite = WrapRawPtr(new GC_2dSprite());
-	_diskSprite->SetTexture("projectile_disk");
-	_diskSprite->SetZ(Z_PROJECTILE);
-	UpdateDisk();
+	MakeDisk();
 
 //return;
 //	veh->SetMaxHP(80);
@@ -1279,7 +1318,6 @@ GC_Weap_Ripper::~GC_Weap_Ripper()
 void GC_Weap_Ripper::Serialize(SaveFile &f)
 {
 	GC_Weapon::Serialize(f);
-	f.Serialize(_diskSprite);
 }
 
 void GC_Weap_Ripper::Fire()
@@ -1354,21 +1392,6 @@ void GC_Weap_Minigun::Attach(GC_Actor *actor)
 	_sound = WrapRawPtr(new GC_Sound(SND_MinigunFire, SMODE_STOP, GetPos()));
 	_bFire = false;
 
-	_fireEffect->SetTexture("minigun_fire");
-
-
-	if( _crosshairLeft )
-	{
-		if( GC_Vehicle *veh = dynamic_cast<GC_Vehicle*>(GetCarrier()) )
-		{
-			_crosshairLeft->SetVisible(ShowsMapCrosshair(veh));
-		}
-		else
-		{
-			_crosshairLeft->SetVisible(false);
-		}
-	}
-
 
 
 //return;
@@ -1395,13 +1418,14 @@ void GC_Weap_Minigun::Detach()
 
 void GC_Weap_Minigun::SetCrosshair()
 {
-	_crosshair = WrapRawPtr(new GC_2dSprite());
+	_crosshair = WrapRawPtr(new GC_EffectSprite());
 	_crosshair->SetTexture("indicator_crosshair2");
 	_crosshair->SetZ(Z_VEHICLE_LABEL);
 
-	_crosshairLeft = WrapRawPtr(new GC_2dSprite());
+	_crosshairLeft = WrapRawPtr(new GC_EffectSprite());
 	_crosshairLeft->SetTexture("indicator_crosshair2");
 	_crosshairLeft->SetZ(Z_VEHICLE_LABEL);
+	_crosshairLeft->SetVisible(ShowsCrosshair());
 
 	_fixmeChAnimate = false;
 }
@@ -1414,7 +1438,11 @@ void GC_Weap_Minigun::Serialize(SaveFile &f)
 	f.Serialize(_timeFire);
 	f.Serialize(_timeRotate);
 	f.Serialize(_timeShot);
-	f.Serialize(_crosshairLeft);
+}
+
+void GC_Weap_Minigun::SetupFireEffect()
+{
+	_fireEffect->SetTexture("minigun_fire");
 }
 
 void GC_Weap_Minigun::RestoreEffects()
@@ -1627,7 +1655,7 @@ void GC_Weap_Zippo::TimeStepFixed(float dt)
 					vvel + a * SPEED_FIRE, GetCarrier(), GetCarrier()->GetOwner(), _advanced);
 				// configure the spark before its first step: the step may hit something,
 				// kill the spark and free it
-				tmp->SetLifeTime(_timeFire);
+				tmp->SetLifeTime(_timeFire * bal::zippo_length);
 				tmp->SetHealOwner(_advanced);
 				tmp->SetSetFire(true);
 				tmp->TimeStepFixed(_timeShot);

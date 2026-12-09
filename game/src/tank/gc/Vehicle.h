@@ -94,6 +94,7 @@ public:
 public:
 	GC_Vehicle(float x, float y);
 	GC_Vehicle(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_Vehicle();
 
 	void ResetClass();

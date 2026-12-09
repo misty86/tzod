@@ -83,6 +83,8 @@ public:
 	void ProcessRotate(float dt);
 
 	virtual void SetCrosshair();
+	virtual void SetupFireEffect() {} // the texture of the muzzle flash
+	bool ShowsCrosshair() const;      // on the map, for the local player who aims with the keyboard
 
 	virtual void Fire() = 0;
 
@@ -121,6 +123,7 @@ public:
 
 	GC_Weap_RocketLauncher(float x, float y);
 	GC_Weap_RocketLauncher(FromFile);
+	virtual void SetupFireEffect();
 
 	virtual void Serialize(SaveFile &f);
 	virtual void Fire();
@@ -148,6 +151,9 @@ public:
 
 	GC_Weap_AutoCannon(float x, float y);
 	GC_Weap_AutoCannon(FromFile);
+	virtual void SetupFireEffect();
+	virtual void RestoreEffects();
+	void MakeAmmoIndicator();
 	virtual ~GC_Weap_AutoCannon();
 	virtual void Kill();
 
@@ -172,6 +178,7 @@ public:
 
 	GC_Weap_Cannon(float x, float y);
 	GC_Weap_Cannon(FromFile);
+	virtual void SetupFireEffect();
 	virtual ~GC_Weap_Cannon();
 
 	virtual void Serialize(SaveFile &f);
@@ -191,6 +198,7 @@ public:
 
 	GC_Weap_Plazma(float x, float y);
 	GC_Weap_Plazma(FromFile);
+	virtual void SetupFireEffect();
 	virtual ~GC_Weap_Plazma();
 
 	virtual void Fire();
@@ -208,6 +216,7 @@ public:
 
 	GC_Weap_Gauss(float x, float y);
 	GC_Weap_Gauss(FromFile);
+	virtual void SetupFireEffect();
 	virtual ~GC_Weap_Gauss();
 
 	virtual void Fire();
@@ -293,6 +302,8 @@ public:
 
 	GC_Weap_Ripper(float x, float y);
 	GC_Weap_Ripper(FromFile);
+	virtual void RestoreEffects();
+	void MakeDisk();
 	virtual ~GC_Weap_Ripper();
 	virtual void Serialize(SaveFile &f);
 
@@ -322,6 +333,7 @@ public:
 
 	GC_Weap_Minigun(float x, float y);
 	GC_Weap_Minigun(FromFile);
+	virtual void SetupFireEffect();
 	virtual void RestoreEffects();
 	virtual ~GC_Weap_Minigun();
 	virtual void Kill();

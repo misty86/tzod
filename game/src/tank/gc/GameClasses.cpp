@@ -373,7 +373,7 @@ void GC_Explosion::Boom(float radius, float damage)
 					{
 						if( d > 1e-5 )
 						{
-							dyn->ApplyImpulse(dir * (dam / d), dyn->GetPos());
+							dyn->ApplyImpulse(dir * (dam / d * bal::explosion_impulse), dyn->GetPos());
 						}
 					}
 					if( !pDamObject->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM) )

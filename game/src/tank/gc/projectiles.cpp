@@ -131,7 +131,7 @@ void GC_Projectile::ApplyHitDamage(GC_RigidBodyStatic *target, const vec2d &hitP
 	assert(!target->IsKilled());
 	if( GC_RigidBodyDynamic *dyn = dynamic_cast<GC_RigidBodyDynamic *>(target) )
 	{
-		dyn->ApplyImpulse(GetDirection() * _hitImpulse, hitPoint);
+		dyn->ApplyImpulse(GetDirection() * (_hitImpulse * bal::hit_impulse), hitPoint);
 	}
 	float damage = FilterDamage(_hitDamage, target);
 	if( damage >= 0 )
@@ -973,7 +973,7 @@ bool GC_GaussRay::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2
 	//ApplyHitDamage(object, hit);
 	if( GC_RigidBodyDynamic *dyn = dynamic_cast<GC_RigidBodyDynamic *>(object) )
 	{
-		dyn->ApplyImpulse(GetDirection() * GetHitDamage() / DAMAGE_GAUSS * 100, hit);
+		dyn->ApplyImpulse(GetDirection() * GetHitDamage() / DAMAGE_GAUSS * 100 * bal::hit_impulse, hit);
 	}
 	float damage = FilterDamage(GetHitDamage(), object);
 	if( damage >= 0 )

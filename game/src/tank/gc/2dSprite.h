@@ -115,5 +115,13 @@ public:
 	virtual void Draw() const;
 };
 
+// a sprite only for the look (a crosshair, a muzzle flash, the glow of a lamp): it is not saved,
+// the object that keeps it makes it again in RestoreEffects
+class GC_EffectSprite : public GC_2dSprite
+{
+public:
+	virtual bool IsEffect() const { return true; }
+};
+
 ///////////////////////////////////////////////////////////////////////////////
 // end of file

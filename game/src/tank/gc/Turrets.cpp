@@ -43,7 +43,7 @@ GC_Turret::GC_Turret(float x, float y, const char *tex)
 	_rotator.reset(0, 0, 2.0f, 5.0f, 10.0f);
 
 	_rotateSound = WrapRawPtr(new GC_Sound(SND_TuretRotate, SMODE_STOP, GetPos()));
-	_weaponSprite = WrapRawPtr(new GC_2dSprite());
+	_weaponSprite = WrapRawPtr(new GC_EffectSprite());
 	_weaponSprite->SetShadow(true);
 	_weaponSprite->SetZ(Z_FREE_ITEM);
 
@@ -74,7 +74,6 @@ void GC_Turret::Serialize(SaveFile &f)
 	f.Serialize(_state);
 	f.Serialize(_team);
 	f.Serialize(_target);
-	f.Serialize(_weaponSprite);
 
 	if( f.loading() && (TS_WAITING == _state || TS_HIDDEN == _state) )
 	{
@@ -85,6 +84,15 @@ void GC_Turret::Serialize(SaveFile &f)
 void GC_Turret::RestoreEffects()
 {
 	_rotateSound = WrapRawPtr(new GC_Sound(SND_TuretRotate, SMODE_STOP, GetPos()));
+
+	_weaponSprite = WrapRawPtr(new GC_EffectSprite());
+	_weaponSprite->SetShadow(true);
+	_weaponSprite->SetZ(Z_FREE_ITEM);
+	_weaponSprite->SetTexture(GetWeaponTexture());
+	_weaponSprite->MoveTo(GetPos());
+	_weaponSprite->SetDirection(vec2d(_dir));
+
+	new GC_IndicatorBar("indicator_health", this, &_health, &_health_max, LOCATION_TOP);
 }
 
 void GC_Turret::Kill()
@@ -332,7 +340,7 @@ GC_TurretRocket::GC_TurretRocket(float x, float y)
   : GC_Turret(x, y, "turret_platform")
   , _timeReload(0)
 {
-	_weaponSprite->SetTexture("turret_rocket");
+	_weaponSprite->SetTexture(GetWeaponTexture());
 	g_level->_field.ProcessObject(this, true);
 	SetHealth(GetDefaultHealth(), GetDefaultHealth());
 }
@@ -384,7 +392,7 @@ GC_TurretCannon::GC_TurretCannon(float x, float y)
   , _time_smoke(0)
   , _time_smoke_dt(0)
 {
-	_weaponSprite->SetTexture("turret_cannon");
+	_weaponSprite->SetTexture(GetWeaponTexture());
 	g_level->_field.ProcessObject(this, true);
 	SetHealth(GetDefaultHealth(), GetDefaultHealth());
 }
@@ -627,6 +635,13 @@ void GC_TurretBunker::TimeStepFixed(float dt)
 	_rotator.setup_sound(GetRawPtr(_rotateSound));
 }
 
+void GC_TurretBunker::RestoreEffects()
+{
+	GC_Turret::RestoreEffects();
+	// the gun is out while it waits, attacks and turns back before hiding
+	_weaponSprite->SetVisible(TS_HIDDEN != _state && TS_WAKING_UP != _state && TS_WAKING_DOWN != _state);
+}
+
 void GC_TurretBunker::EditorAction()
 {
 	_initialDir += PI / 2;
@@ -658,7 +673,7 @@ GC_TurretMinigun::GC_TurretMinigun(float x, float y)
 	_time_wait     = _time_wait_max;
 	_time_wake_max = 0.5f;
 
-	_weaponSprite->SetTexture("turret_mg");
+	_weaponSprite->SetTexture(GetWeaponTexture());
 
 	g_level->_field.ProcessObject(this, true);
 	SetHealth(GetDefaultHealth(), GetDefaultHealth());
@@ -750,7 +765,7 @@ GC_TurretGauss::GC_TurretGauss(float x, float y)
 	_time_wait_max = 0.10f;
 	_time_wake_max = 0.45f;
 
-	_weaponSprite->SetTexture("turret_gauss");
+	_weaponSprite->SetTexture(GetWeaponTexture());
 
 	g_level->_field.ProcessObject(this, true);
 	SetHealth(GetDefaultHealth(), GetDefaultHealth());

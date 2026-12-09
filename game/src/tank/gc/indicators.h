@@ -88,6 +88,7 @@ protected:
 public:
 	GC_IndicatorBar(const char *texture, GC_2dSprite *object, float *pValue, float *pValueMax, LOCATION location);
 	GC_IndicatorBar(FromFile);
+	virtual bool IsEffect() const { return true; } // the owner makes it again in RestoreEffects
 
 	// GC_2dSprite
 	virtual void Draw() const;
@@ -117,6 +118,7 @@ private:
 public:
 	GC_DamLabel(GC_VehicleVisualDummy *parent);
 	GC_DamLabel(FromFile);
+	virtual bool IsEffect() const { return true; } // lives 0.4 s; not made again after a load
 	virtual ~GC_DamLabel();
 
 	virtual void Serialize(SaveFile &f);

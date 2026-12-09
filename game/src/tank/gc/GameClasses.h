@@ -207,6 +207,7 @@ private:
 public:
 	GC_Text_ToolTip(vec2d pos, const string_t &text, const char *font);
 	GC_Text_ToolTip(FromFile) : GC_Text(FromFile()) {};
+	virtual bool IsEffect() const { return true; }
 
 	virtual void Serialize(SaveFile &f);
 	virtual void TimeStepFloat(float dt);

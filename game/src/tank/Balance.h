@@ -2,7 +2,7 @@
 // Gameplay numbers that can be tuned while the game runs: the F9 window, the file balance.cfg,
 // and in a network game the host's values, which every peer applies at the same frame.
 // The defaults are the numbers of the original 1.51.3. The descriptions are shown in the window.
-// This file is cp1251 like the rest of the game's texts.
+// The source is UTF-8; the compiler stores the texts in cp1251, as the game's font needs.
 
 #pragma once
 
@@ -43,6 +43,8 @@
 	X(heavy_vis_fric_rot,       9,   "Тяжёлый: сопротивление быстрому повороту") \
 	X(player_respawn,           2,   "Задержка появления после смерти, с") \
 	X(collision_bounce,     0.65f,   "Упругость столкновений: 0.5 - без отскока, больше - сильнее отскок") \
+	X(hit_impulse,              1,   "Отбрасывание от попадания снаряда, множитель (все снаряды)") \
+	X(explosion_impulse,        1,   "Отбрасывание взрывом, множитель") \
 	X(turret_speed,          5.5f,   "Башня: скорость поворота") \
 	X(turret_accel,         15.5f,   "Башня: разгон поворота") \
 	X(turret_slowdown,      30.1f,   "Башня: торможение поворота") \
@@ -64,6 +66,7 @@
 	X(cannon_damage,         1.2f,   "Тяжёлая пушка: урон снаряда, x base_damage") \
 	X(cannon_speed,          1400,   "Тяжёлая пушка: скорость снаряда (и у турелей)") \
 	X(cannon_reload,         0.9f,   "Тяжёлая пушка: перезарядка, с") \
+	X(cannon_recoil,           80,   "Тяжёлая пушка: отдача при выстреле (с усилителем её нет)") \
 	X(plazma_health,            1,   "Плазма: HP стандартного танка с ней, x base_health") \
 	X(plazma_damage,         0.6f,   "Плазма: урон заряда, x base_damage") \
 	X(plazma_speed,           800,   "Плазма: скорость заряда") \
@@ -80,6 +83,8 @@
 	X(ram_power_factor,         2,   "Таран: множитель тяги танка") \
 	X(ram_percussion_factor,    5,   "Таран: множитель силы удара класса") \
 	X(ram_fragility_factor,  0.5f,   "Таран: множитель урона себе от столкновений") \
+	X(ram_fuel_use,          0.2f,   "Таран: расход топлива за секунду работы (полный бак = 1)") \
+	X(ram_fuel_regen,        0.1f,   "Таран: восстановление топлива за секунду") \
 	X(bfg_health,            1.1f,   "BFG: HP стандартного танка с ним, x base_health") \
 	X(bfg_damage,            1.2f,   "BFG: урон шара в секунду (по радиусу), x base_damage") \
 	X(bfg_speed,              500,   "BFG: скорость шара") \
@@ -105,6 +110,7 @@
 	X(zippo_speed,            600,   "Огнемёт: скорость пламени") \
 	X(zippo_reload,         0.02f,   "Огнемёт: интервал выпуска пламени, с") \
 	X(zippo_relax,              1,   "Огнемёт: за сколько секунд разгорается в полную силу") \
+	X(zippo_length,             1,   "Огнемёт: длина струи (время жизни пламени), множитель") \
 	/* pickups */ \
 	X(weapon_respawn,           6,   "Оружие на карте: появление после подбора, с") \
 	X(health_respawn,          15,   "Аптечка: появление, с") \

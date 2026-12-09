@@ -374,9 +374,10 @@ void GC_Object::Serialize(SaveFile &f)
 	// notifications
 	//
 
+	// the subscriptions of effects (indicators, labels) are not saved with them; they subscribe again
 	size_t count = 0;
 	if( const Notify *n = _firstNotify )
-		do { count += !n->IsRemoved(); } while( n = n->next );
+		do { count += !n->IsRemoved() && !n->subscriber->IsEffect(); } while( n = n->next );
 	f.Serialize(count);
 	if( f.loading() )
 	{
@@ -393,7 +394,7 @@ void GC_Object::Serialize(SaveFile &f)
 	{
 		for( Notify *n = _firstNotify; n; n = n->next )
 		{
-			if( !n->IsRemoved() )
+			if( !n->IsRemoved() && !n->subscriber->IsEffect() )
 				n->Serialize(f);
 		}
 	}

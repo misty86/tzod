@@ -129,7 +129,6 @@ void GC_VehicleVisualDummy::Serialize(SaveFile &f)
 	f.Serialize(_trackDensity);
 	f.Serialize(_trackPathL);
 	f.Serialize(_trackPathR);
-	f.Serialize(_damLabel);
 	f.Serialize(_moveSoundTemplate);
 	f.Serialize(_parent);
 }
@@ -424,6 +423,12 @@ float GC_Vehicle::GetMaxBrakingLength() const
 	}
 
 	return result;
+}
+
+void GC_Vehicle::RestoreEffects()
+{
+	if( _player )
+		new GC_IndicatorBar("indicator_health", this, &_health, &_health_max, LOCATION_TOP);
 }
 
 void GC_Vehicle::SetPlayer(const SafePtr<GC_Player> &player)

@@ -30,16 +30,9 @@ IMPLEMENT_SELF_REGISTRATION(GC_Light)
 	return true;
 }
 
-// the glow of a spot light: goes with the light, so it is an effect too
-class GC_LightLamp : public GC_2dSprite
-{
-public:
-	virtual bool IsEffect() const { return true; }
-};
-
 GC_Light::GC_Light(enumLightType type)
   : _memberOf(this)
-  , _lampSprite(new GC_LightLamp())
+  , _lampSprite(new GC_EffectSprite())
   , _timeout(0)
   , _aspect(1)
   , _offset(0)

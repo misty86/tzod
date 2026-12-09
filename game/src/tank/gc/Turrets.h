@@ -70,6 +70,7 @@ protected:
 public:
 	GC_Turret(float x, float y, const char *tex);
 	GC_Turret(FromFile);
+	virtual const char* GetWeaponTexture() const { return NULL; }
 	virtual void RestoreEffects();
 	virtual ~GC_Turret();
 
@@ -96,6 +97,7 @@ private:
 public:
 	GC_TurretRocket(float x, float y);
 	GC_TurretRocket(FromFile);
+	virtual const char* GetWeaponTexture() const { return "turret_rocket"; }
 
 	virtual float GetDefaultHealth() const { return 500; }
 	virtual void Serialize(SaveFile &f);
@@ -122,6 +124,7 @@ private:
 public:
 	GC_TurretCannon(float x, float y);
 	GC_TurretCannon(FromFile);
+	virtual const char* GetWeaponTexture() const { return "turret_cannon"; }
 	~GC_TurretCannon();
 
 	virtual float GetDefaultHealth() const { return 600; }
@@ -159,6 +162,7 @@ public:
 public:
 	GC_TurretBunker(float x, float y, const char *tex);
 	GC_TurretBunker(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_TurretBunker();
 
 	virtual void Serialize(SaveFile &f);
@@ -184,6 +188,7 @@ private:
 public:
 	GC_TurretMinigun(float x, float y);
 	GC_TurretMinigun(FromFile);
+	virtual const char* GetWeaponTexture() const { return "turret_mg"; }
 	virtual void RestoreEffects();
 	virtual ~GC_TurretMinigun();
 	virtual void Kill();
@@ -212,6 +217,7 @@ private:
 public:
 	GC_TurretGauss(float x, float y);
 	GC_TurretGauss(FromFile);
+	virtual const char* GetWeaponTexture() const { return "turret_gauss"; }
 	virtual ~GC_TurretGauss();
 
 	virtual void TargetLost();
