@@ -68,6 +68,8 @@ public:
 public:
 	GC_Explosion(GC_Player *owner);
 	GC_Explosion(FromFile);
+	virtual void RestoreEffects();
+	void InitLight(); // after _radius is set
 	virtual ~GC_Explosion();
 
 

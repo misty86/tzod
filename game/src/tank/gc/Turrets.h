@@ -70,6 +70,7 @@ protected:
 public:
 	GC_Turret(float x, float y, const char *tex);
 	GC_Turret(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_Turret();
 
 	virtual void Kill();
@@ -183,6 +184,7 @@ private:
 public:
 	GC_TurretMinigun(float x, float y);
 	GC_TurretMinigun(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_TurretMinigun();
 	virtual void Kill();
 

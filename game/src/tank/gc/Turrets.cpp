@@ -73,7 +73,6 @@ void GC_Turret::Serialize(SaveFile &f)
 	f.Serialize(_sight);
 	f.Serialize(_state);
 	f.Serialize(_team);
-	f.Serialize(_rotateSound);
 	f.Serialize(_target);
 	f.Serialize(_weaponSprite);
 
@@ -81,6 +80,11 @@ void GC_Turret::Serialize(SaveFile &f)
 	{
 		_jobManager.RegisterMember(this);
 	}
+}
+
+void GC_Turret::RestoreEffects()
+{
+	_rotateSound = WrapRawPtr(new GC_Sound(SND_TuretRotate, SMODE_STOP, GetPos()));
 }
 
 void GC_Turret::Kill()
@@ -670,7 +674,12 @@ void GC_TurretMinigun::Serialize(SaveFile &f)
 	GC_TurretBunker::Serialize(f);
 	f.Serialize(_firing);
 	f.Serialize(_time);
-	f.Serialize(_fireSound);
+}
+
+void GC_TurretMinigun::RestoreEffects()
+{
+	GC_TurretBunker::RestoreEffects();
+	_fireSound = WrapRawPtr(new GC_Sound(SND_MinigunFire, SMODE_STOP, GetPos()));
 }
 
 void GC_TurretMinigun::Kill()

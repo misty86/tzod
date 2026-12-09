@@ -84,9 +84,15 @@ void GC_Projectile::Serialize(SaveFile &f)
 	f.Serialize(_trailDensity);
 	f.Serialize(_trailPath);
 	f.Serialize(_velocity);
-	f.Serialize(_light);
 	f.Serialize(_owner);
 	f.Serialize(_ignore);
+}
+
+void GC_Projectile::RestoreEffects()
+{
+	_light = WrapRawPtr(new GC_Light(GC_Light::LIGHT_POINT));
+	SetupLight();
+	_light->MoveTo(GetPos());
 }
 
 void GC_Projectile::MoveTo(const vec2d &pos, bool trail)
@@ -371,7 +377,12 @@ GC_Bullet::GC_Bullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore,
 	SetTrailDensity(5.0f);
 
 	SetVisible(false);
-	_light->SetActive(false);
+	SetupLight();
+}
+
+void GC_Bullet::SetupLight()
+{
+	_light->SetActive(_trailEnable);
 }
 
 GC_Bullet::GC_Bullet(FromFile)
@@ -423,8 +434,13 @@ GC_TankBullet::GC_TankBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic 
 	SetTrailDensity(5.0f);
 	SetHitDamage(DAMAGE_TANKBULLET);
 	SetHitImpulse(100);
-	_light->SetActive(advanced);
+	SetupLight();
 	fx::Sound(SND_Shoot, GetPos());
+}
+
+void GC_TankBullet::SetupLight()
+{
+	_light->SetActive(GetAdvanced());
 }
 
 GC_TankBullet::GC_TankBullet(FromFile)
@@ -520,6 +536,11 @@ GC_BfgCore::GC_BfgCore(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignor
 
 	FindTarget();
 
+	SetupLight();
+}
+
+void GC_BfgCore::SetupLight()
+{
 	_light->SetRadius(WEAP_BFG_RADIUS * 2);
 }
 
@@ -668,7 +689,12 @@ GC_FireSpark::GC_FireSpark(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *i
 	SetHitDamage(DAMAGE_FIRE_HIT);
 	SetTrailDensity(4.5f);
 	SetFrame(rand() % GetFrameCount());
-	_light->SetRadius(0);
+	SetupLight();
+}
+
+void GC_FireSpark::SetupLight()
+{
+	_light->SetRadius(0); // grows with the spark every step
 	_light->SetIntensity(0.5f);
 }
 
@@ -859,9 +885,14 @@ GC_ACBullet::GC_ACBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ign
 	SetHitDamage(DAMAGE_ACBULLET);
 	SetHitImpulse(20);
 	SetTrailDensity(5.0f);
+	SetupLight();
+}
+
+void GC_ACBullet::SetupLight()
+{
 	_light->SetRadius(30);
 	_light->SetIntensity(0.6f);
-	_light->SetActive(advanced);
+	_light->SetActive(GetAdvanced());
 }
 
 GC_ACBullet::GC_ACBullet(FromFile)
@@ -902,19 +933,22 @@ GC_GaussRay::GC_GaussRay(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ign
 
 	fx::Sound(SND_Bolt, GetPos());
 
-	SAFE_KILL(_light);
+	SetupLight();
 
+	SetShadow(false);
+	SetZ(Z_NONE);
+}
+
+void GC_GaussRay::SetupLight()
+{
+	// a line along the ray; after a load it starts again from where the ray is
+	SAFE_KILL(_light);
 	_light = WrapRawPtr(new GC_Light(GC_Light::LIGHT_DIRECT));
 	_light->SetRadius(64);
 	_light->SetLength(0);
 	_light->SetIntensity(1.5f);
-	vec2d d = -v;
-	d.Normalize();
-	_light->SetLightDirection(d);
+	_light->SetLightDirection(-GetDirection());
 	_light->MoveTo(GetPos());
-
-	SetShadow(false);
-	SetZ(Z_NONE);
 }
 
 GC_GaussRay::GC_GaussRay(FromFile)
@@ -981,6 +1015,11 @@ GC_Disk::GC_Disk(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_
 	SetHitDamage(g_level->net_frand(DAMAGE_DISK_MAX - DAMAGE_DISK_MIN) + DAMAGE_DISK_MIN * (advanced ? 2.0f : 1.0f));
 	SetHitImpulse(GetHitDamage() / DAMAGE_DISK_MAX * 20);
 	SetTrailDensity(5.0f);
+	SetupLight();
+}
+
+void GC_Disk::SetupLight()
+{
 	_light->SetActive(false);
 }
 

@@ -190,8 +190,19 @@ void GC_Explosion::Serialize(SaveFile &f)
 	f.Serialize(_time);
 	f.Serialize(_time_boom);
 	f.Serialize(_time_life);
-	f.Serialize(_light);
 	f.Serialize(_owner);
+}
+
+void GC_Explosion::InitLight()
+{
+	_light->SetRadius(_radius * 5);
+	_light->MoveTo(GetPos());
+}
+
+void GC_Explosion::RestoreEffects()
+{
+	_light = WrapRawPtr(new GC_Light(GC_Light::LIGHT_POINT));
+	InitLight(); // the intensity is set every step
 }
 
 float GC_Explosion::CheckDamage(FIELD_TYPE &field, float dst_x, float dst_y, float max_distance)
@@ -422,9 +433,7 @@ GC_Boom_Standard::GC_Boom_Standard(const vec2d &pos, GC_Player *owner)
 	SetTexture("explosion_o");
 	MoveTo( pos );
 
-	_light->SetRadius(_radius * 5);
-	_light->MoveTo(GetPos());
-
+	InitLight();
 	fx::StandardExplosion(GetPos());
 }
 
@@ -456,9 +465,7 @@ GC_Boom_Big::GC_Boom_Big(const vec2d &pos, GC_Player *owner)
 	SetTexture("explosion_big");
 	MoveTo( pos );
 
-	_light->SetRadius(_radius * 5);
-	_light->MoveTo(GetPos());
-
+	InitLight();
 	fx::BigExplosion(GetPos());
 }
 

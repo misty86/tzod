@@ -416,8 +416,11 @@ public:
 public:
 	virtual void Kill();
 
-	// only for the look (gc/Effects.h): nothing in the game refers to it, it is not saved
+	// only for the look (gc/Effects.h): it is not saved, a saved pointer to it loads as NULL
 	virtual bool IsEffect() const { return false; }
+
+	// after a load: make again the lights and sounds this object keeps - effects are not saved
+	virtual void RestoreEffects() {}
 
 	virtual void TimeStepFixed(float dt);
 	virtual void TimeStepFloat(float dt);

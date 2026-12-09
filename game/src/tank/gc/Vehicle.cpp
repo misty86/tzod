@@ -42,6 +42,7 @@ GC_VehicleVisualDummy::GC_VehicleVisualDummy(GC_Vehicle *parent)
   , _trackPathL(0)
   , _trackPathR(0)
   , _parent(parent)
+  , _moveSoundTemplate(-1)
 {
 	SetFlags(GC_FLAG_RBSTATIC_PHANTOM|GC_FLAG_VEHICLEDUMMY_TRACKS, true);
 	SetZ(Z_VEHICLES);
@@ -49,6 +50,17 @@ GC_VehicleVisualDummy::GC_VehicleVisualDummy(GC_Vehicle *parent)
 
 	_parent->Subscribe(NOTIFY_DAMAGE_FILTER, this, (NOTIFYPROC) &GC_VehicleVisualDummy::OnDamageParent);
 
+	MakeLights();
+
+	// time step fixed is called by player
+	SetEvents(GC_FLAG_OBJECT_EVENTS_TS_FLOATING /*| GC_FLAG_OBJECT_EVENTS_TS_FIXED*/);
+
+	MoveTo(_parent->GetPos());
+	UpdateLight();
+}
+
+void GC_VehicleVisualDummy::MakeLights()
+{
 	_light_ambient = WrapRawPtr(new GC_Light(GC_Light::LIGHT_POINT));
 	_light_ambient->SetIntensity(0.8f);
 	_light_ambient->SetRadius(150);
@@ -72,12 +84,15 @@ GC_VehicleVisualDummy::GC_VehicleVisualDummy(GC_Vehicle *parent)
 	_light_ambient->SetLineOfSight(true);
 	_light1->SetLineOfSight(true);
 	_light2->SetLineOfSight(true);
+}
 
-	// time step fixed is called by player
-	SetEvents(GC_FLAG_OBJECT_EVENTS_TS_FLOATING /*| GC_FLAG_OBJECT_EVENTS_TS_FIXED*/);
-
-	MoveTo(_parent->GetPos());
-	UpdateLight();
+void GC_VehicleVisualDummy::RestoreEffects()
+{
+	MakeLights();
+	if( _parent )
+		UpdateLight();
+	if( _moveSoundTemplate >= 0 )
+		_moveSound = WrapRawPtr(new GC_Sound((enumSoundTemplate) _moveSoundTemplate, SMODE_LOOP, GetPos()));
 }
 
 GC_VehicleVisualDummy::GC_VehicleVisualDummy(FromFile)
@@ -115,10 +130,7 @@ void GC_VehicleVisualDummy::Serialize(SaveFile &f)
 	f.Serialize(_trackPathL);
 	f.Serialize(_trackPathR);
 	f.Serialize(_damLabel);
-	f.Serialize(_light_ambient);
-	f.Serialize(_light1);
-	f.Serialize(_light2);
-	f.Serialize(_moveSound);
+	f.Serialize(_moveSoundTemplate);
 	f.Serialize(_parent);
 }
 
@@ -200,6 +212,7 @@ void GC_VehicleVisualDummy::TimeStepFloat(float dt)
 
 void GC_VehicleVisualDummy::SetMoveSound(enumSoundTemplate s)
 {
+	_moveSoundTemplate = s;
 	_moveSound = WrapRawPtr(new GC_Sound(s, SMODE_LOOP, GetPos()));
 }
 

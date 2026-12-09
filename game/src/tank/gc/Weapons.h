@@ -67,6 +67,8 @@ public:
 public:
 	GC_Weapon(float x, float y);
 	GC_Weapon(FromFile);
+	virtual void RestoreEffects();
+	void MakeWeaponEffects(); // the turn sound and the muzzle light, while it is carried
 	virtual ~GC_Weapon();
 	virtual void Kill();
 
@@ -242,6 +244,8 @@ public:
 
 	GC_Weap_Ram(float x, float y);
 	GC_Weap_Ram(FromFile);
+	virtual void RestoreEffects();
+	void MakeEngineEffects();
 	virtual ~GC_Weap_Ram();
 	virtual void Kill();
 
@@ -318,6 +322,7 @@ public:
 
 	GC_Weap_Minigun(float x, float y);
 	GC_Weap_Minigun(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_Weap_Minigun();
 	virtual void Kill();
 
@@ -348,6 +353,7 @@ public:
 
 	GC_Weap_Zippo(float x, float y);
 	GC_Weap_Zippo(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_Weap_Zippo();
 	virtual void Kill();
 

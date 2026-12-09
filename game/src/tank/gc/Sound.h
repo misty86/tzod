@@ -40,6 +40,7 @@ public:
 public:
 	GC_Sound(enumSoundTemplate sound, enumSoundMode mode, const vec2d &pos);
 	GC_Sound(FromFile);
+	virtual bool IsEffect() const { return true; }
 	virtual ~GC_Sound();
 	virtual void Kill();
 	virtual void Serialize(SaveFile &f);

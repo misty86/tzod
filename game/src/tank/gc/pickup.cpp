@@ -542,8 +542,24 @@ void GC_pu_Shock::Kill()
 void GC_pu_Shock::Serialize(SaveFile &f)
 {
 	GC_Pickup::Serialize(f);
-	f.Serialize(_light);
 	f.Serialize(_targetPosPredicted);
+}
+
+void GC_pu_Shock::MakeLight()
+{
+	_light = WrapRawPtr(new GC_Light(GC_Light::LIGHT_DIRECT));
+	_light->MoveTo(GetPos());
+	_light->SetRadius(100);
+
+	vec2d tmp = _targetPosPredicted - GetPos();
+	_light->SetLength(tmp.len());
+	_light->SetLightDirection(tmp.Normalize());
+}
+
+void GC_pu_Shock::RestoreEffects()
+{
+	if( GetCarrier() && !GetGridSet() ) // the lightning is on; its intensity is set every step
+		MakeLight();
 }
 
 AIPRIORITY GC_pu_Shock::GetPriority(GC_Vehicle *veh)
@@ -631,14 +647,7 @@ void GC_pu_Shock::TimeStepFixed(float dt)
 					SetZ(Z_FREE_ITEM);
 
 					_targetPosPredicted = pNearTarget->GetPosPredicted();
-
-					_light = WrapRawPtr(new GC_Light(GC_Light::LIGHT_DIRECT));
-					_light->MoveTo(GetPos());
-					_light->SetRadius(100);
-
-					vec2d tmp = _targetPosPredicted - GetPos();
-					_light->SetLength(tmp.len());
-					_light->SetLightDirection(tmp.Normalize());
+					MakeLight();
 
 					pNearTarget->TakeDamage(1000, pNearTarget->GetPos(), carrier->GetOwner());
 				}
@@ -759,6 +768,12 @@ void GC_pu_Booster::Attach(GC_Actor* actor)
 
 	SetTexture("booster");
 	SetShadow(false);
+}
+
+void GC_pu_Booster::RestoreEffects()
+{
+	if( GetCarrier() )
+		_sound = WrapRawPtr(new GC_Sound_link(SND_B_Loop, SMODE_LOOP, this));
 }
 
 void GC_pu_Booster::Detach()

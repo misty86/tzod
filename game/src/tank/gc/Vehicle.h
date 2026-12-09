@@ -148,6 +148,7 @@ class GC_VehicleVisualDummy : public GC_VehicleBase
 public:
 	GC_VehicleVisualDummy(GC_Vehicle *parent);
 	GC_VehicleVisualDummy(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_VehicleVisualDummy();
 
 	void SetMoveSound(enumSoundTemplate s);
@@ -179,11 +180,14 @@ protected:
 protected:
 	SafePtr<GC_Vehicle>  _parent;
 	SafePtr<GC_Sound>    _moveSound;
+	int                  _moveSoundTemplate; // enumSoundTemplate or -1; the sound is an effect and is not saved
 	SafePtr<GC_DamLabel> _damLabel;
 
 	SafePtr<GC_Light>    _light_ambient;
 	SafePtr<GC_Light>    _light1;
 	SafePtr<GC_Light>    _light2;
+
+	void MakeLights();
 
 	float _trackDensity;
 	float _trackPathL;

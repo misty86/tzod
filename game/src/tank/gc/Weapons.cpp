@@ -120,7 +120,6 @@ void GC_Weapon::Attach(GC_Actor *actor)
 
 	SetZ(Z_ATTACHED_ITEM);
 
-	_rotateSound = WrapRawPtr(new GC_Sound(SND_TowerRotate, SMODE_STOP, GetPos()));
 	_rotatorWeap.reset(0, 0, TOWER_ROT_SPEED, TOWER_ROT_ACCEL, TOWER_ROT_SLOWDOWN);
 
 	SetVisible(true);
@@ -146,8 +145,20 @@ void GC_Weapon::Attach(GC_Actor *actor)
 	_fireEffect->SetZ(Z_EXPLODE);
 	_fireEffect->SetVisible(false);
 
+	MakeWeaponEffects();
+}
+
+void GC_Weapon::MakeWeaponEffects()
+{
+	_rotateSound = WrapRawPtr(new GC_Sound(SND_TowerRotate, SMODE_STOP, GetPos()));
 	_fireLight = WrapRawPtr(new GC_Light(GC_Light::LIGHT_POINT));
 	_fireLight->SetActive(false);
+}
+
+void GC_Weapon::RestoreEffects()
+{
+	if( GetCarrier() )
+		MakeWeaponEffects();
 }
 
 void GC_Weapon::Detach()
@@ -249,8 +260,6 @@ void GC_Weapon::Serialize(SaveFile &f)
 	f.Serialize(_timeReload);
 	f.Serialize(_crosshair);
 	f.Serialize(_fireEffect);
-	f.Serialize(_fireLight);
-	f.Serialize(_rotateSound);
 	f.Serialize(_fixmeChAnimate);
 }
 
@@ -924,13 +933,7 @@ void GC_Weap_Ram::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_engineSound = WrapRawPtr(new GC_Sound(SND_RamEngine, SMODE_STOP, GetPos()));
-
-	_engineLight = WrapRawPtr(new GC_Light(GC_Light::LIGHT_POINT));
-	_engineLight->SetIntensity(1.0f);
-	_engineLight->SetRadius(120);
-	_engineLight->SetActive(false);
-
+	MakeEngineEffects();
 
 	_fuel_max  = _fuel = 1.0f;
 	_fuel_rate = 0.2f;
@@ -955,6 +958,23 @@ void GC_Weap_Ram::Attach(GC_Actor *actor)
 
 //	veh->_MaxBackSpeed = 160;
 //	veh->_MaxForvSpeed = 160;
+}
+
+void GC_Weap_Ram::MakeEngineEffects()
+{
+	_engineSound = WrapRawPtr(new GC_Sound(SND_RamEngine, SMODE_STOP, GetPos()));
+
+	_engineLight = WrapRawPtr(new GC_Light(GC_Light::LIGHT_POINT));
+	_engineLight->SetIntensity(1.0f);
+	_engineLight->SetRadius(120);
+	_engineLight->SetActive(false);
+}
+
+void GC_Weap_Ram::RestoreEffects()
+{
+	GC_Weapon::RestoreEffects();
+	if( GetCarrier() )
+		MakeEngineEffects();
 }
 
 void GC_Weap_Ram::Detach()
@@ -992,8 +1012,6 @@ void GC_Weap_Ram::Serialize(SaveFile &f)
 	f.Serialize(_fuel_max);
 	f.Serialize(_fuel_rate);
 	f.Serialize(_fuel_rep);
-	f.Serialize(_engineSound);
-	f.Serialize(_engineLight);
 }
 
 void GC_Weap_Ram::Kill()
@@ -1397,7 +1415,13 @@ void GC_Weap_Minigun::Serialize(SaveFile &f)
 	f.Serialize(_timeRotate);
 	f.Serialize(_timeShot);
 	f.Serialize(_crosshairLeft);
-	f.Serialize(_sound);
+}
+
+void GC_Weap_Minigun::RestoreEffects()
+{
+	GC_Weapon::RestoreEffects();
+	if( GetCarrier() )
+		_sound = WrapRawPtr(new GC_Sound(SND_MinigunFire, SMODE_STOP, GetPos()));
 }
 
 void GC_Weap_Minigun::Kill()
@@ -1544,7 +1568,13 @@ void GC_Weap_Zippo::Serialize(SaveFile &f)
 	f.Serialize(_timeFire);
 	f.Serialize(_timeShot);
 	f.Serialize(_timeBurn);
-	f.Serialize(_sound);
+}
+
+void GC_Weap_Zippo::RestoreEffects()
+{
+	GC_Weapon::RestoreEffects();
+	if( GetCarrier() )
+		_sound = WrapRawPtr(new GC_Sound(SND_RamEngine, SMODE_STOP, GetPos()));
 }
 
 void GC_Weap_Zippo::Kill()

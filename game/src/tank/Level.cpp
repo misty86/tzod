@@ -473,7 +473,7 @@ Level::~Level()
 }
 
 // the save format changed in the network edition (seed, absent players, pointer ids)
-#define SAVE_VERSION 0x1514
+#define SAVE_VERSION 0x1515 // 0x1515: lights and sounds are not saved
 
 void Level::Unserialize(const char *fileName)
 {
@@ -601,10 +601,21 @@ void Level::Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsign
 		}
 
 		// read objects contents in the same order as pointers
+		std::vector<GC_Object *> loaded;
 		for( ObjectList::iterator it = GetList(LIST_objects).begin(); it != GetList(LIST_objects).end(); ++it )
 		{
 			if( !(*it)->IsKilled() ) // workaround to avoid dead garbage
+			{
 				(*it)->Serialize(f);
+				loaded.push_back(*it);
+			}
+		}
+
+		// the lights and sounds were not saved; they are made after everything is loaded
+		for( size_t i = 0; i < loaded.size(); ++i )
+		{
+			if( !loaded[i]->IsKilled() )
+				loaded[i]->RestoreEffects();
 		}
 
 
@@ -749,8 +760,8 @@ void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
 
 
 	//
-	// pointers to game objects; effects (particles) are not saved: two thirds of the objects
-	// in a battle, and nothing refers to them
+	// pointers to game objects; effects are not saved: particles (two thirds of the objects in a
+	// battle), lights and sounds; the owners of lights and sounds make them again (RestoreEffects)
 	//
 
 	for( ObjectList::iterator it = GetList(LIST_objects).begin(); it != GetList(LIST_objects).end(); ++it )

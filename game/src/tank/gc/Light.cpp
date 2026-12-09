@@ -30,9 +30,16 @@ IMPLEMENT_SELF_REGISTRATION(GC_Light)
 	return true;
 }
 
+// the glow of a spot light: goes with the light, so it is an effect too
+class GC_LightLamp : public GC_2dSprite
+{
+public:
+	virtual bool IsEffect() const { return true; }
+};
+
 GC_Light::GC_Light(enumLightType type)
   : _memberOf(this)
-  , _lampSprite(new GC_2dSprite())
+  , _lampSprite(new GC_LightLamp())
   , _timeout(0)
   , _aspect(1)
   , _offset(0)
@@ -354,13 +361,9 @@ GC_Spotlight::GC_Spotlight(FromFile)
 }
 
 GC_Spotlight::GC_Spotlight(float x, float y)
-  : _light(new GC_Light(GC_Light::LIGHT_SPOT))
+  : _active(true)
 {
-	_light->SetRadius(200);
-	_light->SetIntensity(1.0f);
-	_light->SetOffset(170);
-	_light->SetAspect(0.5f);
-
+	MakeLight();
 	MoveTo(vec2d(x, y));
 	SetTexture("spotlight");
 	SetZ(Z_PROJECTILE);
@@ -370,10 +373,27 @@ GC_Spotlight::~GC_Spotlight()
 {
 }
 
+void GC_Spotlight::MakeLight()
+{
+	_light = WrapRawPtr(new GC_Light(GC_Light::LIGHT_SPOT));
+	_light->SetRadius(200);
+	_light->SetIntensity(1.0f);
+	_light->SetOffset(170);
+	_light->SetAspect(0.5f);
+	_light->SetLightDirection(GetDirection());
+	_light->MoveTo(GetPos() + GetDirection() * 7);
+	_light->SetActive(_active);
+}
+
+void GC_Spotlight::RestoreEffects()
+{
+	MakeLight();
+}
+
 void GC_Spotlight::Serialize(SaveFile &f)
 {
 	GC_2dSprite::Serialize(f);
-	f.Serialize(_light);
+	f.Serialize(_active);
 }
 
 void GC_Spotlight::Kill()
@@ -403,7 +423,7 @@ void GC_Spotlight::MapExchange(MapFile &f)
 	GC_2dSprite::MapExchange(f);
 
 	float dir = GetDirection().Angle();
-	int active = _light->IsActive();
+	int active = _active;
 
 	MAP_EXCHANGE_INT(active, active, 1);
 	MAP_EXCHANGE_FLOAT(dir, dir, 0);
@@ -413,7 +433,8 @@ void GC_Spotlight::MapExchange(MapFile &f)
 		SetDirection(vec2d(dir));
 		_light->SetLightDirection(GetDirection());
 		_light->MoveTo(GetPos() + GetDirection() * 7);
-		_light->SetActive(0 != active);
+		_active = (0 != active);
+		_light->SetActive(_active);
 	}
 }
 
@@ -456,11 +477,12 @@ void GC_Spotlight::MyPropertySet::MyExchange(bool applyToObject)
 
 	if( applyToObject )
 	{
-		tmp->_light->SetActive(0 != _propActive.GetIntValue());
+		tmp->_active = (0 != _propActive.GetIntValue());
+		tmp->_light->SetActive(tmp->_active);
 	}
 	else
 	{
-		_propActive.SetIntValue(tmp->_light->IsActive() ? 1 : 0);
+		_propActive.SetIntValue(tmp->_active ? 1 : 0);
 	}
 }
 

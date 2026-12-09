@@ -46,6 +46,7 @@ protected:
 	virtual void MoveTo(const vec2d &pos, bool trail);
 	virtual bool OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth) = 0;
 	virtual void SpawnTrailParticle(const vec2d &pos) = 0;
+	virtual void SetupLight() {} // the class's own light settings; called by the constructor and after a load
 	virtual float FilterDamage(float damage, GC_RigidBodyStatic *object);
 
 	void SetTrailDensity(float density);
@@ -57,6 +58,7 @@ public:
 	GC_Projectile(GC_RigidBodyStatic *ignore, GC_Player *owner, bool advanced,
 		bool trail, const vec2d &pos, const vec2d &v, const char *texture);
 	GC_Projectile(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_Projectile();
 
 	void SetHitDamage(float damage);
@@ -126,6 +128,7 @@ private:
 public:
 	GC_Bullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_Bullet(FromFile);
+	virtual void SetupLight();
 	virtual ~GC_Bullet();
 
 	virtual void Serialize(SaveFile &f);
@@ -142,6 +145,7 @@ class GC_TankBullet : public GC_Projectile
 public:
 	GC_TankBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_TankBullet(FromFile);
+	virtual void SetupLight();
 	virtual ~GC_TankBullet();
 
 	virtual bool OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth);
@@ -176,6 +180,7 @@ private:
 public:
 	GC_BfgCore(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_BfgCore(FromFile);
+	virtual void SetupLight();
 	virtual ~GC_BfgCore();
 
 	virtual void Kill();
@@ -207,6 +212,7 @@ private:
 public:
 	GC_FireSpark(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_FireSpark(FromFile);
+	virtual void SetupLight();
 	virtual ~GC_FireSpark();
 
 	virtual void Serialize(SaveFile &f);
@@ -235,6 +241,7 @@ class GC_ACBullet : public GC_Projectile
 public:
 	GC_ACBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_ACBullet(FromFile);
+	virtual void SetupLight();
 	virtual ~GC_ACBullet();
 
 	virtual bool OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth);
@@ -250,6 +257,7 @@ class GC_GaussRay : public GC_Projectile
 public:
 	GC_GaussRay(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_GaussRay(FromFile);
+	virtual void SetupLight();
 	virtual ~GC_GaussRay();
 
 	virtual bool OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth);
@@ -266,6 +274,7 @@ class GC_Disk : public GC_Projectile
 public:
 	GC_Disk(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_Disk(FromFile);
+	virtual void SetupLight();
 	virtual ~GC_Disk();
 
 protected:

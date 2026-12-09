@@ -22,6 +22,8 @@ void SaveFile::RegPointer(GC_Object *ptr)
 
 size_t SaveFile::GetPointerId(GC_Object *ptr) const
 {
+	if( ptr->IsEffect() )
+		return 0; // not saved; the owner makes it again in RestoreEffects
 	PtrToIndex::const_iterator it = _ptrToIndex.find(ptr);
 	assert(_ptrToIndex.end() != it);
 	return _ptrToIndex.end() != it ? it->second : 0; // an object that is not saved becomes NULL

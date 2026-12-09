@@ -198,6 +198,8 @@ private:
 public:
 	GC_pu_Shock(float x, float y);
 	GC_pu_Shock(FromFile);
+	virtual void RestoreEffects();
+	void MakeLight();
 	virtual ~GC_pu_Shock();
 	virtual void Kill();
 
@@ -224,6 +226,7 @@ class GC_pu_Booster : public GC_Pickup
 public:
 	GC_pu_Booster(float x, float y);
 	GC_pu_Booster(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_pu_Booster();
 
 	virtual float GetDefaultRespawnTime() const { return bal::booster_respawn; }

@@ -54,6 +54,7 @@ private:
 public:
 	GC_Light(enumLightType type);
 	GC_Light(FromFile);
+	virtual bool IsEffect() const { return true; }
 	virtual ~GC_Light();
 
 	virtual void Serialize(SaveFile &f);
@@ -138,7 +139,9 @@ class GC_Spotlight : public GC_2dSprite
 {
 	DECLARE_SELF_REGISTRATION(GC_Spotlight);
 	SafePtr<GC_Light> _light;
+	bool _active;   // the light is an effect and is not saved; this is the map's "active"
 
+	void MakeLight();
 
 protected:
 	class MyPropertySet : public GC_2dSprite::MyPropertySet
@@ -156,6 +159,7 @@ protected:
 public:
 	GC_Spotlight(float x, float y);
 	GC_Spotlight(FromFile);
+	virtual void RestoreEffects();
 	virtual ~GC_Spotlight();
 
 	virtual void Serialize(SaveFile &f);
