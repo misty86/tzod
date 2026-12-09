@@ -94,6 +94,15 @@ void MainMenuDlg::ApplyCmdLine()
 			(new ConnectDlg(GetParent(), "localhost"))->eventClose = std::bind(&MainMenuDlg::OnCloseChild, this, _1);
 		}
 	}
+	else if( !g_cmdline.replay.empty() )
+	{
+		script_exec(g_env.L, "reset()");
+		SetVisible(false);
+		ShowWindow(g_env.hMainWnd, SW_SHOWMINNOACTIVE); // nothing to look at; minimized it is not rendered
+		assert(!g_client);
+		g_client = new TankClient();
+		g_client->StartReplay(g_cmdline.replay);
+	}
 	else if( !g_cmdline.joinAddr.empty() )
 	{
 		string_t addr;

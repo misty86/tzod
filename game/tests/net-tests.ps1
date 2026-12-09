@@ -1,0 +1,234 @@
+# Network regression tests: several game instances on this PC, then a verdict per test.
+#
+#   powershell -ExecutionPolicy Bypass -File game\tests\net-tests.ps1 [-Build build-netdbg] [-Tests a,b] [-Port 1946]
+#
+# Build: a build directory under game\ (build - release, build-netdbg - with per-frame checksums;
+#        only netdbg logs positions, so only there the tests compare the players' worlds frame by frame).
+# Every test records the host's and the clients' games (--record) and replays them (--replay):
+# the replay must reach the same world checksums. Recordings in game\tests\replays matching the
+# build flavour (*.release.tzrec / *.netdbg.tzrec) are replayed too: they catch any change of the
+# game's behaviour. Make a new one with -Tests record-golden.
+# The instances use UDP port 1946 by default (1945 may be taken by a tunnel such as Porthole).
+param(
+  [string]$Build = 'build-netdbg',
+  [string[]]$Tests = @('bad-network', 'freeze', 'rejoin', 'golden'),
+  [int]$Port = 1946,
+  [switch]$KeepWork
+)
+
+$ErrorActionPreference = 'Stop'
+$Tests = @($Tests | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) # "-Tests a,b" comes as one string with -File
+$game = (Resolve-Path "$PSScriptRoot\..").Path
+$exe = "$game\$Build\bin\tank.exe"
+if (-not (Test-Path $exe)) { throw "no $exe - build it first" }
+$flavour = if ($Build -match 'netdbg') { 'netdbg' } else { 'release' }
+$work = Join-Path $env:TEMP ("tzod-tests-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory $work | Out-Null
+
+Add-Type -Namespace TzodTests -Name Native -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);' -ErrorAction SilentlyContinue
+
+$script:results = @()
+function Pass($test, $what) { $script:results += [pscustomobject]@{ Test = $test; Result = 'PASS'; Detail = $what } }
+function Fail($test, $what) { $script:results += [pscustomobject]@{ Test = $test; Result = 'FAIL'; Detail = $what } }
+function Check($test, [bool]$ok, $what) { if ($ok) { Pass $test $what } else { Fail $test $what } }
+
+function New-Config($name, $nick, $team) {
+  $f = "$work\$name.cfg"
+  @"
+cl_playerinfo = { nick = "$nick", team = $team, platform_class = "default", profile = "", skin = "" };
+cl_fraglimit = 0;
+cl_timelimit = 0;
+cl_autolatency = true;
+r_askformode = false;
+r_fullscreen = false;
+r_width = 640;
+r_height = 480;
+s_volume = 0;
+s_musicvolume = 0;
+sv_port = $Port;
+ui_showmsg = true;
+"@ | Set-Content $f -Encoding ascii
+  $f
+}
+
+function Start-Game($name, $arguments) {
+  Start-Process -FilePath $exe -WorkingDirectory $game -PassThru `
+    -ArgumentList "--config `"$work\$name.cfg`" --log `"$work\$name.log`" $arguments"
+}
+
+function Stop-All($procs) {
+  foreach ($p in $procs) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+  Start-Sleep -Milliseconds 700
+}
+
+function Get-Log($name) { if (Test-Path "$work\$name.log") { Get-Content "$work\$name.log" } else { @() } }
+
+# netdbg logs every 30 frames: "frame N (t=... ms): <nick> at (x, y)"
+function Get-Positions($name) {
+  $map = @{}
+  foreach ($l in (Get-Log $name)) {
+    if ($l -match '^frame (\d+) \(t=\d+ ms\): (.*)$') { $map["$($Matches[1]) $($Matches[2])"] = $true }
+  }
+  $map
+}
+
+# the same frame of the same epoch must look the same; compares the lines both logs have
+function Compare-Worlds($test, $a, $b) {
+  if ('netdbg' -ne $flavour) { return }
+  $pa = Get-Positions $a; $pb = Get-Positions $b
+  if ($pb.Count -eq 0) { Fail $test "$b logged no positions"; return }
+  $framesA = @{}; foreach ($k in $pa.Keys) { $framesA[$k.Split(' ')[0]] = $true }
+  $common = 0; $differ = 0
+  foreach ($k in $pb.Keys) {
+    if (-not $framesA.ContainsKey($k.Split(' ')[0])) { continue }
+    if ($pa.ContainsKey($k)) { $common++ } else { $differ++ }
+  }
+  Check $test ($common -gt 0 -and $differ -eq 0) "$b vs ${a}: $common positions match, $differ differ"
+}
+
+function Check-Logs($test, $names) {
+  foreach ($n in $names) {
+    $bad = Get-Log $n | Select-String -Pattern 'sync error|protocol error|checksums differ' | Select-Object -First 1
+    Check $test (-not $bad) "${n}: no desync or protocol errors$(if ($bad) { " - $bad" })"
+  }
+}
+
+function Get-LastFrame($name) {
+  $last = 0
+  foreach ($l in (Get-Log $name)) { if ($l -match '^frame (\d+) \(t=') { $last = [int]$Matches[1] } }
+  $last
+}
+
+# the time the client spent waiting for frames, from the 10 s summaries
+function Get-WaitMs($name) {
+  $ms = 0
+  foreach ($l in (Get-Log $name)) { if ($l -match '^net: \d+ waits for frames in \d+ s, (\d+) ms') { $ms += [int]$Matches[1] } }
+  $ms
+}
+
+function Test-Replay($test, $rec) {
+  $name = [IO.Path]::GetFileNameWithoutExtension($rec) + '-replay'
+  New-Config $name 'Replay' 0 | Out-Null
+  $p = Start-Game $name "--replay `"$rec`""
+  if (-not $p.WaitForExit(180000)) { Stop-All @($p); Fail $test "replay of $(Split-Path $rec -Leaf) did not finish in 3 minutes"; return }
+  $verdict = Get-Log $name | Select-String '^replay: (OK|FAILED)' | Select-Object -Last 1
+  Check $test ($p.ExitCode -eq 0) "replay of $(Split-Path $rec -Leaf): exit $($p.ExitCode); $verdict"
+}
+
+function Start-Host($extra) {
+  New-Config host 'Host' 0 | Out-Null
+  Start-Game host "--host dm1 --bots 2 --autodrive --record `"$work\host.tzrec`" $extra"
+}
+
+# --- tests -------------------------------------------------------------------------------------
+
+# A player with a bad connection must not slow the others down.
+function Test-BadNetwork {
+  $t = 'bad-network'
+  New-Config good 'Good' 1 | Out-Null
+  New-Config bad 'Bad' 0 | Out-Null
+  $h = Start-Host '--autoready 3'; Start-Sleep 2
+  $g = Start-Game good "--join 127.0.0.1:$Port --autoready 3 --autodrive --record `"$work\good.tzrec`""; Start-Sleep 1
+  $b = Start-Game bad "--join 127.0.0.1:$Port --autoready 3 --autodrive --fakelag 120 --fakeloss 20"
+  Start-Sleep 45
+  Check $t (-not $h.HasExited) 'host is alive'
+  Stop-All @($h, $g, $b)
+  Check-Logs $t @('host', 'good', 'bad')
+  Compare-Worlds $t 'host' 'good'; Compare-Worlds $t 'host' 'bad'
+  foreach ($n in 'host', 'good') {
+    $ms = Get-WaitMs $n
+    Check $t ($ms -lt 1500) "${n} waited for frames $ms ms in total (the bad player must not stall it)"
+  }
+  Test-Replay $t "$work\host.tzrec"
+  Test-Replay $t "$work\good.tzrec"
+}
+
+# A player whose game hangs for 2 s must not stop the others and must catch up.
+function Test-Freeze {
+  $t = 'freeze'
+  New-Config good 'Good' 1 | Out-Null
+  $h = Start-Host '--autoready 2'; Start-Sleep 2
+  $g = Start-Game good "--join 127.0.0.1:$Port --autoready 2 --autodrive --record `"$work\good.tzrec`""
+  Start-Sleep 15
+  [TzodTests.Native]::NtSuspendProcess($g.Handle) | Out-Null; Start-Sleep 2; [TzodTests.Native]::NtResumeProcess($g.Handle) | Out-Null
+  Start-Sleep 13
+  Stop-All @($h, $g)
+  Check-Logs $t @('host', 'good')
+  Compare-Worlds $t 'host' 'good'
+  if ('netdbg' -eq $flavour) {
+    $hf = Get-LastFrame host; $gf = Get-LastFrame good
+    Check $t ([math]::Abs($hf - $gf) -le 60) "the frozen client caught up: frame $gf, host $hf"
+  }
+  Test-Replay $t "$work\good.tzrec"
+}
+
+# A player leaves and returns twice (resync); a stranger cannot join the running game.
+function Test-Rejoin {
+  $t = 'rejoin'
+  New-Config guest 'Guest' 1 | Out-Null
+  New-Config stranger 'Stranger' 1 | Out-Null
+  $h = Start-Host '--autoready 2'; Start-Sleep 2
+  $c = Start-Game guest "--join 127.0.0.1:$Port --autoready 2 --autodrive"; Start-Sleep 12
+  Stop-All @($c); Start-Sleep 3
+  Copy-Item "$work\guest.cfg" "$work\guest2.cfg"
+  $c = Start-Game guest2 "--join 127.0.0.1:$Port --autodrive --record `"$work\guest2.tzrec`""; Start-Sleep 12
+  Stop-All @($c); Start-Sleep 3
+  Copy-Item "$work\guest.cfg" "$work\guest3.cfg"
+  $c = Start-Game guest3 "--join 127.0.0.1:$Port --autodrive"; Start-Sleep 10
+  $s = Start-Game stranger "--join 127.0.0.1:$Port"; Start-Sleep 5
+  Check $t (-not $h.HasExited) 'host is alive'
+  Stop-All @($h, $c, $s)
+  $host_ = Get-Log host
+  Check $t ((@($host_ | Select-String 'resync \d+ complete')).Count -ge 2) 'two resyncs completed'
+  Check $t ((@($host_ | Select-String "cl: player 'Guest' is back")).Count -ge 2) 'the guest came back twice'
+  Check $t ([bool]($host_ | Select-String 'sv: client \d+ rejected')) 'the stranger was not let in'
+  Check-Logs $t @('host', 'guest2', 'guest3')
+  Compare-Worlds $t 'host' 'guest2'; Compare-Worlds $t 'host' 'guest3'
+  Test-Replay $t "$work\guest2.tzrec"  # starts from a snapshot
+  Test-Replay $t "$work\host.tzrec"    # goes through both resyncs
+}
+
+# Recordings kept in the repository: the game must still play them the same way.
+function Test-Golden {
+  $t = 'golden'
+  $recs = @(Get-ChildItem "$PSScriptRoot\replays\*.$flavour.tzrec" -ErrorAction SilentlyContinue)
+  if (-not $recs) { Pass $t "no $flavour recordings in tests\replays"; return }
+  foreach ($r in $recs) { Test-Replay $t $r.FullName }
+}
+
+# Makes a new golden recording: 60 s, host with 3 bots and a client, both driving.
+function Test-RecordGolden {
+  $t = 'record-golden'
+  New-Config good 'Good' 1 | Out-Null
+  $h = Start-Host '--autoready 2'; Start-Sleep 2
+  $g = Start-Game good "--join 127.0.0.1:$Port --autoready 2 --autodrive"
+  Start-Sleep 62
+  Stop-All @($h, $g)
+  $dst = "$PSScriptRoot\replays\dm1-host-$(Get-Date -Format yyyyMMdd).$flavour.tzrec"
+  New-Item -ItemType Directory "$PSScriptRoot\replays" -Force | Out-Null
+  Copy-Item "$work\host.tzrec" $dst -Force
+  Test-Replay $t $dst
+  Pass $t "recorded $dst ($((Get-Item $dst).Length) bytes)"
+}
+
+# --- run ---------------------------------------------------------------------------------------
+
+if (Get-Process tank -ErrorAction SilentlyContinue) { throw 'tank.exe is running; close it first (the tests kill their own instances only)' }
+$started = Get-Date
+foreach ($name in $Tests) {
+  Write-Host "== $name"
+  switch ($name) {
+    'bad-network'   { Test-BadNetwork }
+    'freeze'        { Test-Freeze }
+    'rejoin'        { Test-Rejoin }
+    'golden'        { Test-Golden }
+    'record-golden' { Test-RecordGolden }
+    default         { Fail $name 'unknown test' }
+  }
+}
+
+$script:results | Format-Table -AutoSize -Wrap | Out-String -Width 200 | Write-Host
+$failed = @($script:results | Where-Object Result -eq 'FAIL').Count
+Write-Host ("{0} checks, {1} failed, {2:n0} s; logs and recordings in {3}" -f $script:results.Count, $failed, ((Get-Date) - $started).TotalSeconds, $work)
+if (-not $KeepWork -and 0 -eq $failed) { Remove-Item $work -Recurse -Force }
+exit $(if ($failed) { 1 } else { 0 })

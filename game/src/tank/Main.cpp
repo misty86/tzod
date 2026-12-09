@@ -312,6 +312,10 @@ int APIENTRY WinMain( HINSTANCE, // hInstance
 			g_cmdline.fakeLag = atoi(__argv[++i]);
 		else if( 0 == strcmp(__argv[i], "--fakeloss") && hasValue )
 			g_cmdline.fakeLoss = atoi(__argv[++i]);
+		else if( 0 == strcmp(__argv[i], "--record") && hasValue )
+			g_cmdline.record = __argv[++i];
+		else if( 0 == strcmp(__argv[i], "--replay") && hasValue )
+			g_cmdline.replay = __argv[++i];
 	}
 
 	GetConsole().SetLog(new ConsoleLog(g_cmdline.log.c_str()));

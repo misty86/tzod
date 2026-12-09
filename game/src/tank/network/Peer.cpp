@@ -18,7 +18,8 @@ Peer::Peer(NetHost *host, ENetPeer *peer)
   , _closed(false)
   , _disconnected(false)
 {
-	_peer->data = this;
+	if( _peer ) // NULL for a replay: the data comes from a recording
+		_peer->data = this;
 }
 
 Peer::~Peer()
@@ -140,6 +141,8 @@ void Peer::OnReceive(const void *data, size_t size, int channel)
 		return;
 	}
 
+	if( onReliableData )
+		onReliableData(data, size);
 	_in.Feed(data, size);
 	while( !_closed && !_disconnected && _in.EntityProbe() )
 	{

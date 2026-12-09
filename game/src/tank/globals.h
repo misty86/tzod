@@ -106,6 +106,8 @@ struct CmdLineOptions
 	bool autoDrive;         // --autodrive         hold the W key down (test aid)
 	int fakeLag;            // --fakelag <ms>      delay outgoing control packets (test aid)
 	int fakeLoss;           // --fakeloss <percent> drop received UDP datagrams (test aid)
+	std::string record;     // --record <file>     write what the server sends to this client (see TankClient::StartReplay)
+	std::string replay;     // --replay <file>     play a recording back without a network, compare the world checksums, exit
 };
 
 extern CmdLineOptions g_cmdline;

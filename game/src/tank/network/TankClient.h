@@ -57,6 +57,21 @@ public:
 	unsigned int _statWaits, _statWaitMs, _statWaitMax;
 	bool _gameStarted;
 
+	void RegisterHandlers();
+	FILE *_recFile;
+	void WriteRecord(unsigned char type, const void *data, size_t size);
+	bool _replay;
+	std::map<std::pair<int, unsigned int>, DWORD> _replayExpected; // (epoch, frame) -> checksum
+	unsigned int _replayMatched, _replayDiffer;
+	unsigned int _replayIdleUpdates; // Update() calls without a frame applied
+	std::vector<char> _replayStream; // the recorded reliable stream
+	std::vector<std::pair<size_t, size_t> > _replayPackets; // offset and size of each received packet
+	size_t _replayFed;               // packets fed so far
+	void FeedReplay();
+	unsigned int _replayLastFrame;
+	int _replayLastEpoch;
+	void FinishReplay();
+
 	void OnDisconnect(Peer *, int err);
 	void ProtocolError(const char *what); // drops the connection after malformed data from the server
 	bool _hostLeft;
@@ -101,6 +116,14 @@ public:
 	size_t GetFramesQueued() const; // frames received and not applied yet
 
 	void Connect(const string_t &hostaddr);
+
+	// Replays: with --record a client writes the reliable stream from the server and its world
+	// checksums to a file; StartReplay feeds the stream to the same handlers without a network,
+	// steps the game as fast as it can and compares the checksums, then exits the process with
+	// 0 - all match, 1 - a mismatch, 2 - nothing to compare or a bad file. Recordings are tied to
+	// the build flavour (NETWORK_DEBUG changes the control packets) but not to the exe version.
+	void StartReplay(const std::string &file);
+	bool IsReplay() const { return _replay; }
 	void ShutDown();
 
 	// called once per main loop iteration outside of any network callback

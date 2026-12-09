@@ -31,6 +31,17 @@
 
 ///////////////////////////////////////////////////////////////////////////////
 
+// A recording: the signature, then records of a type byte, a 32-bit size and the data
+static const char REC_SIGNATURE[8] = { 'T', 'Z', 'R', 'E', 'C', '1', 0, 0 };
+enum
+{
+	REC_STREAM   = 0, // bytes of the reliable stream from the server, as they came
+	REC_CHECKSUM = 1, // WorldChecksum of this client's world
+};
+static const unsigned int REPLAY_IDLE_UPDATES = 30; // the replay is over after this many calls without progress
+
+///////////////////////////////////////////////////////////////////////////////
+
 TankClient::TankClient(void)
   : _frame(0)
   , _clientId(0)
@@ -53,6 +64,14 @@ TankClient::TankClient(void)
   , _resyncEpoch(0)
   , _inProgress(false)
   , _balanceReceived(false)
+  , _recFile(NULL)
+  , _replay(false)
+  , _replayMatched(0)
+  , _replayDiffer(0)
+  , _replayIdleUpdates(0)
+  , _replayFed(0)
+  , _replayLastFrame(0)
+  , _replayLastEpoch(0)
 {
 	ZeroMemory(&_stats, sizeof(NetworkStats));
 	ZeroMemory(&_savedConf, sizeof(_savedConf));
@@ -111,6 +130,25 @@ void TankClient::Connect(const string_t &hostaddr)
 	_peer = WrapRawPtr(new Peer(_host.get(), enetPeer));
 	_peer->eventDisconnect.bind(&TankClient::OnDisconnect, this);
 
+	if( !g_cmdline.record.empty() )
+	{
+		_recFile = fopen(g_cmdline.record.c_str(), "wb");
+		if( _recFile )
+		{
+			fwrite(REC_SIGNATURE, 1, sizeof(REC_SIGNATURE), _recFile);
+			_peer->onReliableData = [this](const void *data, size_t size) { WriteRecord(REC_STREAM, data, size); };
+			TRACE("cl: recording to %s", g_cmdline.record.c_str());
+		}
+		else
+			TRACE("cl: could not open %s for recording", g_cmdline.record.c_str());
+	}
+
+	RegisterHandlers();
+	// ENet reports a failed connection as a disconnect after its timeout
+}
+
+void TankClient::RegisterHandlers()
+{
 	_peer->RegisterHandler(CL_POST_TEXTMESSAGE, VariantTypeId<std::string>(), CreateDelegate(&TankClient::ClTextMessage, this));
 	_peer->RegisterHandler(CL_POST_ERRORMESSAGE, VariantTypeId<std::string>(), CreateDelegate(&TankClient::ClErrorMessage, this));
 	_peer->RegisterHandler(CL_POST_GAMEINFO, VariantTypeId<GameInfo>(), CreateDelegate(&TankClient::ClGameInfo, this));
@@ -129,7 +167,6 @@ void TankClient::Connect(const string_t &hostaddr)
 	_peer->RegisterHandler(CL_POST_SNAPSHOT_CHUNK, VariantTypeId<SnapshotChunk>(), CreateDelegate(&TankClient::ClSnapshotChunk, this));
 	_peer->RegisterHandler(CL_POST_RESYNC, VariantTypeId<int>(), CreateDelegate(&TankClient::ClResync, this));
 	_peer->RegisterHandler(CL_POST_BALANCE, VariantTypeId<BalanceList>(), CreateDelegate(&TankClient::ClBalance, this));
-	// ENet reports a failed connection as a disconnect after its timeout
 }
 
 void TankClient::OnDisconnect(Peer *peer, int err)
@@ -158,8 +195,98 @@ void TankClient::OnDisconnect(Peer *peer, int err)
 	}
 }
 
+void TankClient::WriteRecord(unsigned char type, const void *data, size_t size)
+{
+	if( !_recFile )
+		return;
+	unsigned int size32 = (unsigned int) size;
+	fwrite(&type, 1, 1, _recFile);
+	fwrite(&size32, sizeof(size32), 1, _recFile);
+	fwrite(data, 1, size, _recFile);
+	fflush(_recFile); // a crash or a killed process must not lose the end of the game
+}
+
+void TankClient::StartReplay(const std::string &file)
+{
+	TRACE("replay: %s", file.c_str());
+	_replay = true;
+
+	std::vector<char> rec;
+	if( FILE *f = fopen(file.c_str(), "rb") )
+	{
+		char buf[65536];
+		size_t n;
+		while( (n = fread(buf, 1, sizeof(buf), f)) > 0 )
+			rec.insert(rec.end(), buf, buf + n);
+		fclose(f);
+	}
+	if( rec.size() < sizeof(REC_SIGNATURE) || memcmp(&rec[0], REC_SIGNATURE, sizeof(REC_SIGNATURE)) )
+	{
+		TRACE("replay: ERROR - not a recording");
+		FinishReplay();
+		return;
+	}
+
+	_peer = WrapRawPtr(new Peer(NULL, NULL));
+	_peer->eventDisconnect.bind(&TankClient::OnDisconnect, this);
+	RegisterHandlers();
+
+	// The expected checksums are compared as the frames are applied. The packets of the stream
+	// are fed as the game consumes the frames (see FeedReplay); the events keep their stamps,
+	// so the game goes exactly as it went for the recording client.
+	size_t pos = sizeof(REC_SIGNATURE);
+	while( pos + 5 <= rec.size() )
+	{
+		unsigned char type = (unsigned char) rec[pos];
+		unsigned int size;
+		memcpy(&size, &rec[pos + 1], sizeof(size));
+		pos += 5;
+		if( size > rec.size() - pos )
+			break; // the end of a recording cut by a crash
+		if( REC_STREAM == type )
+		{
+			_replayPackets.push_back(std::make_pair(_replayStream.size(), (size_t) size));
+			_replayStream.insert(_replayStream.end(), rec.begin() + pos, rec.begin() + pos + size);
+		}
+		else if( REC_CHECKSUM == type && sizeof(WorldChecksum) == size )
+		{
+			WorldChecksum cs;
+			memcpy(&cs, &rec[pos], sizeof(cs));
+			_replayExpected[std::make_pair(cs.epoch, cs.frame)] = cs.value;
+		}
+		pos += size;
+	}
+	TRACE("replay: %u packets, %u checksums", (unsigned) _replayPackets.size(), (unsigned) _replayExpected.size());
+	FeedReplay();
+}
+
+void TankClient::FeedReplay()
+{
+	// the client keeps at most 1000 frames ahead; a resync waits for the frames before it
+	while( _peer && _replayFed < _replayPackets.size() && 0 == _peer->GetPending() && !_loadPending &&
+	       GetFramesQueued() < 300 )
+	{
+		const std::pair<size_t, size_t> &p = _replayPackets[_replayFed++];
+		_peer->OnReceive(&_replayStream[p.first], p.second, NetHost::CHANNEL_RELIABLE);
+	}
+}
+
+void TankClient::FinishReplay()
+{
+	int code = _replayDiffer ? 1 : (_replayMatched ? 0 : 2);
+	TRACE("replay: %s - %u checksums match, %u differ, %u expected; last frame %u (epoch %d)",
+		0 == code ? "OK" : "FAILED", _replayMatched, _replayDiffer, (unsigned) _replayExpected.size(),
+		_replayLastFrame, _replayLastEpoch);
+	ExitProcess(code); // a test aid: the shutdown of a level in the middle of a game is not worth it
+}
+
 void TankClient::ShutDown()
 {
+	if( _recFile )
+	{
+		fclose(_recFile);
+		_recFile = NULL;
+	}
 	if( _peer )
 	{
 		_peer->Close();
@@ -302,7 +429,7 @@ void TankClient::ClGameInfo(Peer *from, int task, const Variant &arg)
 	gi.cMapName[MAX_PATH - 1] = 0; // raw bytes from the network
 	gi.cServerName[MAX_SRVNAME - 1] = 0;
 
-	if( 0 != memcmp(gi.exeVer, g_md5.bytes, 16) )
+	if( !_replay && 0 != memcmp(gi.exeVer, g_md5.bytes, 16) ) // a replay checks another exe on purpose
 	{
 		ClErrorMessage(NULL, -1, Variant(g_lang.net_connect_error_server_version.Get()));
 		return;
@@ -720,6 +847,17 @@ void TankClient::Update()
 		FlushDelayedControl();
 	RunEvents(); // a snapshot request stamped with the last frame before a resync
 
+	if( _replay )
+		FeedReplay();
+	if( _replay && !_loadPending && ++_replayIdleUpdates > REPLAY_IDLE_UPDATES )
+	{
+		// no frame applied for a while: the recording is over, the game hit its limit or got stuck
+		if( _replayFed < _replayPackets.size() )
+			TRACE("replay: stopped with %u of %u packets fed", (unsigned) _replayFed, (unsigned) _replayPackets.size());
+		FinishReplay();
+		return;
+	}
+
 	if( _snapshotRequested )
 	{
 		_snapshotRequested = false;
@@ -737,7 +875,9 @@ void TankClient::Update()
 			g_server->OnSnapshot(_snapshotEpoch, data);
 	}
 
-	if( _loadPending && _peer )
+	// a replay has the whole stream at once: the frames before the resync are applied first,
+	// as they were for the recording client
+	if( _loadPending && _peer && !(_replay && GetFramesQueued() > 0 && !g_level->_limitHit) )
 	{
 		_loadPending = false;
 		TRACE("cl: loading snapshot %d (%u bytes)", _resyncEpoch, (unsigned) _snapshot.size());
@@ -866,7 +1006,22 @@ bool TankClient::RecvControl(ControlPacketVector &result)
 	{
 		WorldChecksum cs = { _epoch, _frameNext, g_level->GetChecksum() };
 		_peer->Post(SV_POST_CHECKSUM, Variant(cs));
+		WriteRecord(REC_CHECKSUM, &cs, sizeof(cs));
+		if( _replay )
+		{
+			std::map<std::pair<int, unsigned int>, DWORD>::const_iterator e = _replayExpected.find(std::make_pair(cs.epoch, cs.frame));
+			if( _replayExpected.end() != e )
+			{
+				if( e->second == cs.value )
+					++_replayMatched;
+				else if( 0 == _replayDiffer++ )
+					TRACE("replay: the world differs at frame %u (epoch %d)", cs.frame, cs.epoch);
+			}
+		}
 	}
+	_replayLastFrame = _frameNext;
+	_replayLastEpoch = _epoch;
+	_replayIdleUpdates = 0;
 
 	result.swap(it->second.ctrl);
 	_frames.erase(it);

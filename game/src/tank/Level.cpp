@@ -1275,7 +1275,7 @@ void Level::AutoLatency(float dt)
 
 void Level::OnReserveReport(int reserve)
 {
-	if( !g_conf.cl_autolatency.Get() || !g_client || !g_client->_gameStarted )
+	if( !g_conf.cl_autolatency.Get() || !g_client || !g_client->_gameStarted || g_client->IsReplay() )
 		return;
 
 	int latency = _netLatency;
@@ -1368,7 +1368,10 @@ void Level::TimeStep(float dt)
 	float dt_fixed = g_client ? 1.0f / g_conf.sv_fps.GetFloat() : dt;
 
 	int ctrlSent = 0;
-	int latency = g_client ? _netLatency : 0; // a delay is only needed to hide the network round trip
+	// a delay is only needed to hide the network round trip; a replay steps many frames per call
+	static const int REPLAY_STEPS = 100;
+	bool replay = g_client && g_client->IsReplay();
+	int latency = g_client ? (replay ? REPLAY_STEPS : _netLatency) : 0;
 	while( !_frozen && _ctrlSentCount <= latency )
 	{
 		//
@@ -1407,6 +1410,12 @@ void Level::TimeStep(float dt)
 	if( _timeBuffer > bufmax )
 	{
 		_timeBuffer = bufmax;//0;
+	}
+
+	if( replay )
+	{
+		_timeBuffer = dt_fixed * REPLAY_STEPS;
+		_playoutWait = false;
 	}
 
 	counterTimeBuffer.Push(_timeBuffer);

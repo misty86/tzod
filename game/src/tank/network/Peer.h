@@ -35,7 +35,10 @@ public:
 
 	bool IsClosed() const { return _closed || _disconnected; }
 
-	// NetHost
+	// the reliable stream as it comes, before it is parsed (TankClient records it for replays)
+	std::function<void(const void *data, size_t size)> onReliableData;
+
+	// NetHost; a replay feeds the recorded reliable stream here too
 	void OnReceive(const void *data, size_t size, int channel);
 	void OnDisconnected();
 
