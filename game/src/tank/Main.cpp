@@ -58,6 +58,25 @@ private:
 
 ///////////////////////////////////////////////////////////////////////////////
 
+// Changes of the defaults that must reach the config files saved by older versions too.
+// Each step runs once per config file; a new file starts at the latest version.
+static void UpgradeConfig()
+{
+	static const int CONFIG_VERSION = 1;
+	int v = g_conf.cfg_version.GetInt();
+	if( v < 1 )
+	{
+		// network games step 60 times per second instead of 30; a value chosen by hand stays
+		if( 30 == g_conf.sv_fps.GetInt() )
+			g_conf.sv_fps.SetFloat(60);
+	}
+	if( v != CONFIG_VERSION )
+	{
+		TRACE("config upgraded from version %d to %d", v, CONFIG_VERSION);
+		g_conf.cfg_version.SetInt(CONFIG_VERSION);
+	}
+}
+
 static void OnPrintScreen()
 {
 	PLAY(SND_Screenshot, vec2d(0, 0));
@@ -398,6 +417,7 @@ bool ZodApp::Pre()
 	}
 
 
+	UpgradeConfig();
 	LoadBalance(FILE_BALANCE);
 
 	//

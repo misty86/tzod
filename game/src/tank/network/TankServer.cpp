@@ -28,6 +28,8 @@ static const DWORD  RESYNC_TIMEOUT  = 20000; // ms
 static const DWORD  DESYNC_RESYNC_INTERVAL = 10000; // ms; a desync found sooner waits, it does not go away by itself
 static const size_t REPEATED_FRAMES = 8;     // frames repeated in every unreliable bundle
 static const unsigned int MAX_AHEAD = 1000;  // a client cannot send packets further ahead than this
+static const DWORD  FIRST_FRAME_WAIT = 1000; // ms; the first frame of a timeline waits for everybody's packet
+static const double MAX_CLOCK_LAG   = 250;   // ms; the frames the host itself was late with are not sent in a burst
 
 // strings from the network: no control characters (they break the config file and the console), bounded length
 static std::string Sanitize(const std::string &src, size_t maxLength)
@@ -67,6 +69,8 @@ PeerServer::PeerServer(NetHost *host, ENetPeer *peer)
   , returning(false)
   , resyncDone(false)
   , id(-1)
+  , reserveMin(INT_MAX)
+  , lastRecvTick(0)
 {
 }
 
@@ -77,8 +81,8 @@ TankServer::TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announc
   , _connectedCount(0)
   , _framesSent(0)
   , _eventsSent(0)
-  , _frameWaitStart(0)
-  , _othersReadyTick(0)
+  , _nextFrameTime(0)
+  , _timelineStart(0)
   , _gameStarted(false)
   , _shutDown(false)
   , _resync(false)
@@ -188,27 +192,168 @@ void TankServer::Update()
 			_resyncStart = now;
 		}
 	}
-	else if( _frameWaitStart && g_conf.sv_timeout.GetInt() > 0 &&
-	         now - _frameWaitStart > (DWORD) g_conf.sv_timeout.GetInt() * 1000 )
+	else
 	{
-		// Somebody has sent his packet for the current frame and waits long ago. A player whose
-		// connection silently died (a VPN hiccup) would hold the game; drop him so that the game
-		// goes on and he can return.
-		bool anyReady = false;
-		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
-			anyReady = anyReady || ((*it)->descValid && (*it)->pending.count(_framesSent));
-		if( anyReady )
+		SendFrames();
+
+		// A player whose connection silently died (a VPN hiccup) would drive with his last
+		// packet repeated forever; drop him so that he can return.
+		if( g_conf.sv_timeout.GetInt() > 0 )
 		{
+			DWORD timeout = (DWORD) g_conf.sv_timeout.GetInt() * 1000;
 			for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 			{
-				if( (*it)->descValid && !(*it)->pending.count(_framesSent) && !(*it)->dead && !IsHostClient(GetRawPtr(*it)) )
+				if( (*it)->descValid && !(*it)->dead && !IsHostClient(GetRawPtr(*it)) &&
+				    now - __max((*it)->lastRecvTick, _timelineStart) > timeout )
 				{
 					BroadcastTextMessage(Format(g_lang.net_msg_player_timeout.Get(), (*it)->desc.nick));
 					Kick(GetRawPtr(*it), "not responding");
 				}
 			}
 		}
-		_frameWaitStart = now;
+	}
+}
+
+void TankServer::StartTimeline()
+{
+	_timelineStart = timeGetTime();
+	_nextFrameTime = _timelineStart;
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+		(*it)->reserveMin = INT_MAX;
+}
+
+void TankServer::SendFrames()
+{
+	if( _resync || _shutDown || 0 == _connectedCount )
+		return;
+
+	DWORD now = timeGetTime();
+	if( 0 == _framesSent )
+	{
+		// The first frame waits a little for everybody: the packets for it leave the clients
+		// when they get the start, and without them the game would start with repeated empty ones.
+		bool all = true;
+		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+			all = all && (!(*it)->descValid || (*it)->pending.count(0));
+		if( !all && now - _timelineStart < FIRST_FRAME_WAIT )
+			return;
+		_nextFrameTime = now;
+	}
+
+	double frameMs = 1000.0 / __max(1.0f, g_conf.sv_fps.GetFloat());
+	if( (double) now - _nextFrameTime > MAX_CLOCK_LAG )
+		_nextFrameTime = (double) now - frameMs; // the host itself stood still; do not send a burst
+	while( (double) now >= _nextFrameTime && !_resync && !_shutDown && _connectedCount > 0 )
+	{
+		SendFrame();
+		_nextFrameTime += frameMs;
+	}
+}
+
+void TankServer::SendFrame()
+{
+	unsigned int f = _framesSent;
+	FrameMsg frame;
+	frame.epoch = _resyncEpoch;
+	frame.index = f;
+	frame.eventsBefore = _eventsSent;
+
+	// Every peer applies the packets to its human players in player creation order, which is
+	// the order of the CL_POST_PLAYERINFO posts in _players.
+	for( std::vector<PostType>::iterator pit = _players.begin(); pit != _players.end(); ++pit )
+	{
+		if( CL_POST_PLAYERINFO != pit->first ) continue;
+		unsigned short id = pit->second.Value<PlayerDescEx>().id;
+
+		if( _absentIds.count(id) )
+		{
+			ControlPacket empty;
+			frame.ctrl.push_back(empty);
+			continue;
+		}
+
+		PeerList::iterator it = _clients.begin();
+		for( ; it != _clients.end(); ++it )
+		{
+			if( (*it)->descValid && (*it)->id == id ) break;
+		}
+		assert(it != _clients.end());
+		if( it == _clients.end() ) continue;
+		PeerServer *who = GetRawPtr(*it);
+
+		std::map<unsigned int, ControlPacket>::iterator cpit = who->pending.find(f);
+		bool fresh = who->pending.end() != cpit;
+		if( fresh )
+		{
+			who->lastCtrl = cpit->second;
+			who->pending.erase(cpit);
+		}
+		// else late: the player keeps doing what he did; his own client corrects its prediction
+		frame.ctrl.push_back(who->lastCtrl);
+
+		// the reserve: how many of his next packets are already here
+		int reserve = -1;
+		if( fresh )
+		{
+			reserve = 0;
+			while( who->pending.count(f + 1 + reserve) )
+				++reserve;
+		}
+		who->reserveMin = __min(who->reserveMin, reserve);
+		who->leading.Push(fresh);
+
+#ifdef NETWORK_DEBUG
+		if( fresh ) // a repeated packet carries the frame number and checksum of another frame
+		{
+			const ControlPacket &cp = who->lastCtrl;
+			std::pair<FrameToCSMap::iterator, bool> ib = _frame2cs.insert(FrameToCSMap::value_type(cp.frame, cp.checksum));
+			if( !ib.second && ib.first->second != cp.checksum )
+			{
+				TRACE("sv: sync error detected at frame %u!", cp.frame);
+				char buf[256];
+				wsprintf(buf, "sync error at frame %u: 0x%x 0x%x", cp.frame, ib.first->second, cp.checksum);
+				MessageBox(g_env.hMainWnd, buf, TXT_VERSION, MB_ICONERROR);
+				ExitProcess(-1);
+			}
+		}
+#endif
+	}
+
+	++_framesSent;
+	_recentFrames.push_back(frame);
+	while( _recentFrames.size() > REPEATED_FRAMES )
+		_recentFrames.pop_front();
+
+	// reliably (it gets there however bad the connection is) and in the bundle of the last
+	// frames (a lost datagram is covered by the next bundle, no need to wait for the resend)
+	Variant reliable;
+	reliable.ChangeType(VariantTypeId<FrameBundle>());
+	reliable.Value<FrameBundle>().push_back(frame);
+	Variant bundle;
+	bundle.ChangeType(VariantTypeId<FrameBundle>());
+	bundle.Value<FrameBundle>().assign(_recentFrames.begin(), _recentFrames.end());
+	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+	{
+		if( (*it)->descValid )
+		{
+			(*it)->Post(CL_POST_CONTROL, reliable);
+			(*it)->PostUnreliable(CL_POST_CONTROL, bundle);
+		}
+	}
+
+	// Once a second every peer learns its smallest reserve: the clients set their input
+	// delay by it (Level::OnReserveReport). -1 means that some of its packets came too late.
+	unsigned int reportEvery = (unsigned int) __max(1, g_conf.sv_fps.GetInt());
+	if( 0 == _framesSent % reportEvery )
+	{
+		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
+		{
+			if( (*it)->descValid && INT_MAX != (*it)->reserveMin )
+			{
+				(*it)->Post(CL_POST_LEADING, Variant((float) (*it)->reserveMin));
+				(*it)->reserveMin = INT_MAX;
+			}
+		}
 	}
 }
 
@@ -367,119 +512,10 @@ void TankServer::RemoveClient(const SafePtr<PeerServer> &who)
 	{
 		if( _resync )
 			CheckResyncComplete(); // the leaver may have been the last one loading
-		else
-			TrySendFrames(NULL);   // everybody else may be waiting only for the leaver
 	}
 	else
 	{
 		CheckAllReady(); // the leaver may have been the only one not ready
-	}
-}
-
-void TankServer::TrySendFrames(PeerServer *last)
-{
-	bool first = true;
-	while( !_resync && !_shutDown && _connectedCount > 0 )
-	{
-		unsigned int f = _framesSent;
-		size_t missing = 0;
-		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
-		{
-			if( (*it)->descValid && !(*it)->pending.count(f) )
-				++missing;
-		}
-		if( missing )
-		{
-			if( 1 == missing && !_othersReadyTick )
-				_othersReadyTick = timeGetTime(); // from now on everybody waits for one player
-			return;
-		}
-
-		FrameMsg frame;
-		frame.epoch = _resyncEpoch;
-		frame.index = f;
-		frame.eventsBefore = _eventsSent;
-
-		// Every peer applies the packets to its human players in player creation order, which is
-		// the order of the CL_POST_PLAYERINFO posts in _players.
-		for( std::vector<PostType>::iterator pit = _players.begin(); pit != _players.end(); ++pit )
-		{
-			if( CL_POST_PLAYERINFO != pit->first ) continue;
-			unsigned short id = pit->second.Value<PlayerDescEx>().id;
-
-			if( _absentIds.count(id) )
-			{
-				ControlPacket empty;
-				memset(&empty, 0, sizeof(empty));
-				frame.ctrl.push_back(empty);
-				continue;
-			}
-
-			PeerList::iterator it = _clients.begin();
-			for( ; it != _clients.end(); ++it )
-			{
-				if( (*it)->descValid && (*it)->id == id ) break;
-			}
-			assert(it != _clients.end());
-			if( it == _clients.end() ) continue;
-			const ControlPacket cp = (*it)->pending[f];
-			(*it)->pending.erase(f);
-			frame.ctrl.push_back(cp);
-
-#ifdef NETWORK_DEBUG
-			std::pair<FrameToCSMap::iterator, bool> ib = _frame2cs.insert(FrameToCSMap::value_type(cp.frame, cp.checksum));
-			if( !ib.second && ib.first->second != cp.checksum )
-			{
-				TRACE("sv: sync error detected at frame %u!", cp.frame);
-				char buf[256];
-				wsprintf(buf, "sync error at frame %u: 0x%x 0x%x", cp.frame, ib.first->second, cp.checksum);
-				MessageBox(g_env.hMainWnd, buf, TXT_VERSION, MB_ICONERROR);
-				ExitProcess(-1);
-			}
-#endif
-		}
-
-		++_framesSent;
-		_frameWaitStart = timeGetTime();
-		_recentFrames.push_back(frame);
-		while( _recentFrames.size() > REPEATED_FRAMES )
-			_recentFrames.pop_front();
-
-		// reliably (it gets there however bad the connection is) and in the bundle of the last
-		// frames (a lost datagram is covered by the next bundle, no need to wait for the resend)
-		Variant reliable;
-		reliable.ChangeType(VariantTypeId<FrameBundle>());
-		reliable.Value<FrameBundle>().push_back(frame);
-		Variant bundle;
-		bundle.ChangeType(VariantTypeId<FrameBundle>());
-		bundle.Value<FrameBundle>().assign(_recentFrames.begin(), _recentFrames.end());
-		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
-		{
-			if( (*it)->descValid )
-			{
-				(*it)->Post(CL_POST_CONTROL, reliable);
-				(*it)->PostUnreliable(CL_POST_CONTROL, bundle);
-			}
-		}
-
-		// Only when the others really waited for this player. Every frame has a last packet; blaming
-		// its sender every time made all players raise their input delay when one of them stalled.
-		DWORD frameMs = (DWORD) (1000.0f / __max(1.0f, g_conf.sv_fps.GetFloat()));
-		if( first && last && _connectedCount > 1 && _othersReadyTick && timeGetTime() - _othersReadyTick > frameMs )
-			last->Post(CL_POST_YOUARELAST, Variant(true));
-		_othersReadyTick = 0;
-		first = false;
-
-		// How often the peer's packet for the next frame was already here: the clients trim their
-		// input delay with it (Level::AutoLatency).
-		for( PeerList::const_iterator it = _clients.begin(); it != _clients.end(); ++it )
-		{
-			if( (*it)->descValid )
-			{
-				(*it)->leading.Push((*it)->pending.count(_framesSent) > 0);
-				(*it)->Post(CL_POST_LEADING, Variant((float) (*it)->leading.Count() / (float) (*it)->leading.GetCapacity()));
-			}
-		}
 	}
 }
 
@@ -517,18 +553,14 @@ void TankServer::SvControl(Peer *from, int task, const Variant &arg)
 	if( !_gameStarted || !who->descValid || who->dead || b.epoch != _resyncEpoch )
 		return; // before the start or from the timeline before the last resync
 
-	bool added = false;
+	// a packet for a frame already sent is too late and is dropped; the frame got the previous one
+	who->lastRecvTick = timeGetTime();
 	for( size_t i = 0; i < b.packets.size(); ++i )
 	{
 		unsigned int seq = b.seq + (unsigned int) i;
 		if( seq >= _framesSent && seq < _framesSent + MAX_AHEAD && !who->pending.count(seq) )
-		{
 			who->pending[seq] = b.packets[i];
-			added = true;
-		}
 	}
-	if( added )
-		TrySendFrames(who);
 }
 
 void TankServer::SvPlayerReady(Peer *from, int task, const Variant &arg)
@@ -566,7 +598,7 @@ void TankServer::CheckAllReady()
 	_gameStarted = true;
 	_framesSent = 0;
 	_eventsSent = 0;
-	_frameWaitStart = timeGetTime();
+	StartTimeline();
 	if( _announcer )
 	{
 		_announcer->Cancel();
@@ -755,7 +787,6 @@ void TankServer::BeginResync(PeerServer *returning)
 	++_resyncEpoch;
 	_framesSent = 0;
 	_eventsSent = 0;
-	_othersReadyTick = 0;
 	_recentFrames.clear();
 	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 	{
@@ -899,8 +930,8 @@ void TankServer::CheckResyncComplete()
 		BroadcastTextMessage(g_lang.net_msg_resync_done.Get()); // PLAYERBACK says it otherwise
 	}
 
-	_frameWaitStart = timeGetTime();
-	TrySendFrames(NULL);
+	StartTimeline();
+	SendFrames();
 }
 
 ///////////////////////////////////////////////////////////////////////////////

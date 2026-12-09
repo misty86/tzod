@@ -261,14 +261,17 @@ public:
 	Field _field;
 
 	int  _ctrlSentCount;
+	bool _playoutWait; // network: ran out of frames; steps again once PLAYOUT_FRAMES have come
 
-	// automatic cl_latency: seconds spent waiting for packets / seconds with spare packets / cooldown after a change
+	// automatic cl_latency, driven by the server's reserve reports (CL_POST_LEADING)
 	int   _netLatency; // control packets kept in flight; cl_latency is only the starting value
-	float _autoLatencyStarve;
-	float _autoLatencyIdle;
-	float _autoLatencyHold;
+	int   _autoLatencyGood;    // reports in a row with a spare packet
+	float _autoLatencyHold;    // cooldown after a change, s
 	float _autoLatencyNoLower; // after a raise: the delay just left was too short, do not return to it soon
-	void AutoLatency(float dt, bool starved);
+	float _autoLatencyCatchUp; // we were far behind the server recently (a stall), s
+	void AutoLatency(float dt);
+	void SetNetLatency(int latency);
+	void OnReserveReport(int reserve);
 	bool  _safeMode;
 
 /////////////////////////////////////////////////////

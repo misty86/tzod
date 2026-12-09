@@ -97,9 +97,8 @@ public:
 	~TankClient(void);
 
 	unsigned short GetId() const { return _clientId; }
-	float GetLeading() const { return _leading; } // 0..1, see CL_POST_LEADING
-	bool WasLastRecently() const; // the server waited for us within the last half second
-	DWORD _lastArrivalTick;
+	float GetLeading() const { return _leading; } // the last reserve report, see CL_POST_LEADING
+	size_t GetFramesQueued() const; // frames received and not applied yet
 
 	void Connect(const string_t &hostaddr);
 	void ShutDown();
@@ -142,7 +141,6 @@ private:
 	void ClAddBot(Peer *from, int task, const Variant &arg);
 	void ClSetPlayerInfo(Peer *from, int task, const Variant &arg);
 	void ClLeading(Peer *from, int task, const Variant &arg);
-	void ClYouAreLast(Peer *from, int task, const Variant &arg);
 	void ClPlayerLeft(Peer *from, int task, const Variant &arg);
 	void ClPlayerBack(Peer *from, int task, const Variant &arg);
 	void ClSnapshotRequest(Peer *from, int task, const Variant &arg);

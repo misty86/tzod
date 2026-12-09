@@ -14,8 +14,8 @@ enum ClientFunction
 	CL_POST_STARTGAME,     // bool -- dummy
 	CL_POST_ADDBOT,        // BotDesc
 	CL_POST_PLAYERINFO,    // PlayerDescEx
-	CL_POST_LEADING,       // float -- how often (0..1) your packets were already waiting when a frame was sent
-	CL_POST_YOUARELAST,    // bool -- your control packet was the last one the server waited for
+	CL_POST_LEADING,       // float -- once a second: the fewest of your packets ahead of the frames sent (-1 - some came too late)
+	CL_POST_YOUARELAST,    // not used any more
 	CL_POST_PLAYERLEFT,    // unsigned short -- a player left the running game; his slot stays
 	CL_POST_PLAYERBACK,    // unsigned short -- the player has returned
 	CL_POST_SNAPSHOT_REQUEST, // int -- to the host's own client: save the level for a resync

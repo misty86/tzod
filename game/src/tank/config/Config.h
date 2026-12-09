@@ -64,7 +64,8 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 	// server settings
 	VAR_STR(    sv_name,   "ZOD server" )
 	VAR_INT(    sv_port,           1945 )
-	VAR_FLOAT(  sv_fps,              30 )
+	VAR_FLOAT(  sv_fps,              60 )  HELPSTRING("simulation steps per second of a network game")
+	VAR_INT(    cfg_version,          0 )  HELPSTRING("the config file was upgraded to this version (Main.cpp UpgradeConfig)")
 	VAR_FLOAT(  sv_latency,           0 )
 	VAR_FLOAT(  sv_sensitivity,       1 )
 	VAR_FLOAT(  sv_speed,           100 )  HELPSTRING("percent")

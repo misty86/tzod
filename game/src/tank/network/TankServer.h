@@ -15,7 +15,10 @@ public:
 	unsigned short      id;
 	std::map<unsigned int, ControlPacket> pending; // control packets by frame, from both paths
 	PlayerDesc          desc;
-	BitCounter<128>     leading;
+	BitCounter<128>     leading;    // whether the packet came in time, for the last 128 frames
+	ControlPacket       lastCtrl;   // repeated for a frame whose packet came too late
+	int                 reserveMin; // the fewest packets ahead of the frames sent since the last report (-1 - late)
+	DWORD               lastRecvTick; // the last control packet came then
 	bool                descValid;
 	bool                ready;
 	bool                dead;       // disconnected; removed by TankServer::Update
@@ -50,8 +53,10 @@ class TankServer
 	unsigned int _framesSent;    // since the start or the last resync
 	unsigned int _eventsSent;    // stamped events counted in FrameMsg::eventsBefore
 	std::deque<FrameMsg> _recentFrames; // repeated in every unreliable frame bundle
-	DWORD _frameWaitStart;    // when the server started waiting for the current frame
-	DWORD _othersReadyTick;   // when the current frame lacked only one packet (0 - not yet)
+	// The server sends frames by its own clock and never waits for a late player: his last
+	// packet is repeated for him. Only the first frame of a timeline waits for everybody a little.
+	double _nextFrameTime;    // timeGetTime() ms
+	DWORD _timelineStart;     // the game started or a resync finished then
 	bool _gameStarted;
 	bool _shutDown;
 
@@ -76,7 +81,9 @@ class TankServer
 	FrameToCSMap _frame2cs;
 #endif
 
-	void TrySendFrames(PeerServer *last);
+	void StartTimeline();
+	void SendFrames();
+	void SendFrame();
 
 	void OnConnect(ENetPeer *peer);
 	void OnDisconnect(Peer *who, int err);

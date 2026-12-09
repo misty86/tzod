@@ -274,8 +274,9 @@ Level::Level()
   , _safeMode(true)
   , _ctrlSentCount(0)
   , _netLatency(0)
-  , _autoLatencyStarve(0)
-  , _autoLatencyIdle(0)
+  , _autoLatencyGood(0)
+  , _autoLatencyCatchUp(0)
+  , _playoutWait(true)
   , _autoLatencyHold(0)
   , _autoLatencyNoLower(0)
   , _locationsX(0)
@@ -364,13 +365,14 @@ void Level::Clear()
 
 	// reset variables
 	_ctrlSentCount = 0;
+	_playoutWait = true;
 	_time = 0;
 	_timeBuffer = 0;
 	_netLatency = __max(0, g_conf.cl_latency.GetInt());
-	_autoLatencyStarve = 0;
-	_autoLatencyIdle = 0;
+	_autoLatencyGood = 0;
 	_autoLatencyHold = 0;
 	_autoLatencyNoLower = 0;
+	_autoLatencyCatchUp = 0;
 	_limitHit = false;
 	_frozen = false;
 	_gameType = -1;
@@ -1256,72 +1258,70 @@ void Level::Step(const ControlPacketVector &ctrl, float dt)
 #endif
 }
 
-// Adjusts cl_latency (the number of control packets kept in flight) to the connection.
-// Each simulation step needs a packet from every player, so with a zero reserve the game
-// runs at most one step per round trip. Waiting for packets raises the reserve quickly;
-// a long period with spare packets in the queue lowers it again, one frame at a time.
-void Level::AutoLatency(float dt, bool starved)
+// Adjusts the input delay (the number of control packets kept in flight) to the connection.
+// The server sends frames by its clock and repeats the previous packet of a player whose packet
+// is late, so a short delay costs only corrections of our own tank. Once a second the server
+// reports how many of our packets were ahead of its frames at the worst moment.
+void Level::AutoLatency(float dt)
+{
+	_autoLatencyHold -= dt;
+	_autoLatencyNoLower -= dt;
+	_autoLatencyCatchUp -= dt;
+	// after a stall of our own (a hang, a dragged window) we are far behind the server and our
+	// packets come late until we catch up; a longer delay would not have helped
+	if( g_client->GetFramesQueued() > (size_t) __max(6, g_conf.sv_fps.GetInt() / 5) ) // 200 ms behind
+		_autoLatencyCatchUp = 2.0f;
+}
+
+void Level::OnReserveReport(int reserve)
 {
 	if( !g_conf.cl_autolatency.Get() || !g_client || !g_client->_gameStarted )
 		return;
 
-	_autoLatencyHold -= dt;
-	_autoLatencyNoLower -= dt;
+	int latency = _netLatency;
+	int maxLatency = __max(1, g_conf.sv_fps.GetInt()); // one second of input delay at most
 
-	if( starved )
+	if( g_client->GetFramesQueued() > (size_t) __max(6, g_conf.sv_fps.GetInt() / 5) ) // 200 ms behind
+		_autoLatencyCatchUp = 2.0f; // the report may come right after our own stall, before TimeStep sees it
+
+	if( reserve < 0 )
 	{
-		// waiting is our fault only if the server was waiting for our packet; otherwise another
-		// player is late and a bigger reserve on our side would not help
-		if( g_client->WasLastRecently() )
+		_autoLatencyGood = 0;
+		if( _autoLatencyHold <= 0 && _autoLatencyCatchUp <= 0 && latency < maxLatency )
 		{
-			_autoLatencyStarve += dt;
-			_autoLatencyIdle = 0;
+			TRACE("cl: some of our packets came too late");
+			SetNetLatency(latency + 1);
+			_autoLatencyHold = 1.0f;     // the next report must already see the new delay
+			// lowering every few seconds and raising again made a late packet every 10-15 s;
+			// the shorter delay has just proved too short, keep the spare frame for a while
+			_autoLatencyNoLower = 30.0f;
 		}
-		// else another player stalls the game: neither a reason to raise our delay nor to keep it
+	}
+	else if( reserve >= 2 )
+	{
+		// two spare packets all the time: one of them is enough
+		if( ++_autoLatencyGood >= 5 && _autoLatencyHold <= 0 && _autoLatencyNoLower <= 0 && latency > 0 )
+		{
+			SetNetLatency(latency - 1);
+			_autoLatencyHold = 5.0f;
+			_autoLatencyGood = 0;
+		}
 	}
 	else
 	{
-		_autoLatencyStarve = __max(0.0f, _autoLatencyStarve - dt * 0.25f); // a single hiccup is forgotten within a second
-		// our packets were already waiting at the server on nearly every frame: the reserve is too big
-		if( g_client->GetLeading() > 0.9f )
-			_autoLatencyIdle += dt;
-		else
-			_autoLatencyIdle = __max(0.0f, _autoLatencyIdle - dt);
+		_autoLatencyGood = 0;
 	}
+}
 
-	if( _autoLatencyHold > 0 )
-		return;
-
-	int latency = _netLatency;
-	int maxLatency = __max(1, g_conf.sv_fps.GetInt()); // one second of input delay at most
-	int newLatency = latency;
-
-	if( _autoLatencyStarve > 0.2f && latency < maxLatency )
+void Level::SetNetLatency(int latency)
+{
+	TRACE("cl: input delay %d -> %d frames", _netLatency, latency);
+	_netLatency = latency; // not saved: the next game and the single player game start from cl_latency
+	if( g_gui )
 	{
-		newLatency = latency + 1;          // 200 ms of waiting for our own packets: add one
-		_autoLatencyHold = 1.5f;           // let the pipeline fill before judging again
-		// Lowering every 10 s until the game stalls and raising again made a stall every
-		// 10-15 s; the shorter delay has just proved too short, keep the spare frame for a while.
-		_autoLatencyNoLower = 30.0f;
-	}
-	else if( _autoLatencyIdle > 5.0f && latency > 0 && _autoLatencyNoLower <= 0 )
-	{
-		newLatency = latency - 1;          // 5 s of being ahead: try a shorter delay
-		_autoLatencyHold = 5.0f;           // the server statistic spans about 4 s
-	}
-
-	if( newLatency != latency )
-	{
-		_autoLatencyStarve = 0;
-		_autoLatencyIdle = 0;
-		_netLatency = newLatency; // not saved: the next game and the single player game start from cl_latency
-		TRACE("cl: input delay %d -> %d frames", latency, newLatency);
-		if( g_gui )
-		{
-			char buf[128];
-			sprintf_s(buf, g_lang.net_msg_auto_latency.Get().c_str(), newLatency);
-			static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(buf);
-		}
+		char buf[128];
+		sprintf_s(buf, g_lang.net_msg_auto_latency.Get().c_str(), latency);
+		static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(buf);
 	}
 }
 
@@ -1417,8 +1417,20 @@ void Level::TimeStep(float dt)
 	counterBytesPending.Push((float) stats.bytesPending);
 
 	assert(_ctrlSentCount > 0);
-	bool starved = false; // wanted to step but the control packet has not arrived yet
-	if( _timeBuffer + dt_fixed / 2 > 0 )
+
+	// The server sends frames by its own clock. Stepping each one the moment it comes would
+	// follow every wobble of the network and of the host's main loop, so a client that ran out
+	// of frames waits until a couple are queued and then steps by its own clock again.
+	static const size_t PLAYOUT_FRAMES = 2;
+	if( g_client && _playoutWait )
+	{
+		if( g_client->GetFramesQueued() >= PLAYOUT_FRAMES )
+			_playoutWait = false;
+		else
+			_timeBuffer = __min(_timeBuffer, 0.0f); // no burst of steps afterwards
+	}
+
+	if( !(g_client && _playoutWait) && _timeBuffer + dt_fixed / 2 > 0 )
 	{
 		do
 		{
@@ -1429,7 +1441,11 @@ void Level::TimeStep(float dt)
 			}
 			else
 			{
-				starved = true;
+				if( g_client )
+				{
+					_playoutWait = true;
+					_timeBuffer = __min(_timeBuffer, 0.0f);
+				}
 				break;
 			}
 		} while( _timeBuffer > 0 && _ctrlSentCount > 0 && !_limitHit );
@@ -1438,7 +1454,7 @@ void Level::TimeStep(float dt)
 	if( g_client )
 	{
 		g_client->GetStatistics(&stats);
-		AutoLatency(dt, starved);
+		AutoLatency(dt);
 	}
 
 
@@ -1835,6 +1851,14 @@ bool Level::AbstractClient::Recv(ControlPacketVector &result)
 
 float Level::AbstractClient::GetBoost() const
 {
+	// The server does not wait for anybody, so a client that fell behind (a stall, a slower
+	// clock) catches up by stepping faster until about three frames are left in the queue.
+	if( g_client )
+	{
+		size_t queued = g_client->GetFramesQueued();
+		if( queued > 3 )
+			return __min(4.0f, 1.0f + (float) (queued - 3) * 0.1f);
+	}
 	return g_conf.cl_boost.GetFloat();
 }
 

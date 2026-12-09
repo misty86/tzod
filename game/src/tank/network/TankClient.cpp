@@ -46,7 +46,6 @@ TankClient::TankClient(void)
   , _statWaits(0)
   , _statWaitMs(0)
   , _statWaitMax(0)
-  , _lastArrivalTick(0)
   , _hostLeft(false)
   , _snapshotRequested(false)
   , _snapshotEpoch(0)
@@ -124,7 +123,6 @@ void TankClient::Connect(const string_t &hostaddr)
 	_peer->RegisterHandler(CL_POST_ADDBOT, VariantTypeId<BotDesc>(), CreateDelegate(&TankClient::ClAddBot, this));
 	_peer->RegisterHandler(CL_POST_PLAYERINFO, VariantTypeId<PlayerDescEx>(), CreateDelegate(&TankClient::ClSetPlayerInfo, this));
 	_peer->RegisterHandler(CL_POST_LEADING, VariantTypeId<float>(), CreateDelegate(&TankClient::ClLeading, this));
-	_peer->RegisterHandler(CL_POST_YOUARELAST, VariantTypeId<bool>(), CreateDelegate(&TankClient::ClYouAreLast, this));
 	_peer->RegisterHandler(CL_POST_PLAYERLEFT, VariantTypeId<unsigned short>(), CreateDelegate(&TankClient::ClPlayerLeft, this));
 	_peer->RegisterHandler(CL_POST_PLAYERBACK, VariantTypeId<unsigned short>(), CreateDelegate(&TankClient::ClPlayerBack, this));
 	_peer->RegisterHandler(CL_POST_SNAPSHOT_REQUEST, VariantTypeId<int>(), CreateDelegate(&TankClient::ClSnapshotRequest, this));
@@ -599,6 +597,16 @@ void TankClient::RunEvents()
 void TankClient::ClLeading(Peer *from, int task, const Variant &arg)
 {
 	_leading = arg.Value<float>();
+	if( _gameStarted && g_level )
+		g_level->OnReserveReport((int) _leading);
+}
+
+size_t TankClient::GetFramesQueued() const
+{
+	size_t n = 0;
+	while( _frames.count(_frameNext + (unsigned int) n) )
+		++n;
+	return n;
 }
 
 static GC_Player* FindNetworkPlayer(unsigned short id)
@@ -784,16 +792,6 @@ void TankClient::SetStartingInputDelay()
 		TRACE("cl: input delay %d -> %d frames (round trip %u ms)", g_level->_netLatency, needed, _peer->GetRoundTripTime());
 		g_level->_netLatency = needed;
 	}
-}
-
-void TankClient::ClYouAreLast(Peer *from, int task, const Variant &arg)
-{
-	_lastArrivalTick = timeGetTime();
-}
-
-bool TankClient::WasLastRecently() const
-{
-	return _lastArrivalTick && timeGetTime() - _lastArrivalTick < 500;
 }
 
 void TankClient::FlushDelayedControl()
