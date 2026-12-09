@@ -61,11 +61,12 @@ void GC_Weapon::MyPropertySet::MyExchange(bool applyToObject)
 	GC_Weapon *obj = static_cast<GC_Weapon*>(GetObject());
 	if( applyToObject )
 	{
-		obj->_timeStay = (float) _propTimeStay.GetIntValue() / 1000.0f;
+		int ms = _propTimeStay.GetIntValue();
+		obj->_timeStay = (ms == int(bal::weapon_stay * 1000.0f + 0.5f)) ? -1 : (float) ms / 1000.0f;
 	}
 	else
 	{
-		_propTimeStay.SetIntValue(int(obj->_timeStay * 1000.0f + 0.5f));
+		_propTimeStay.SetIntValue(int(obj->GetStayTime() * 1000.0f + 0.5f));
 	}
 }
 
@@ -78,11 +79,10 @@ GC_Weapon::GC_Weapon(float x, float y)
   , _feOrient(1,0)
   , _fePos(0,0)
   , _time(0)
-  , _timeStay(15.0f)
+  , _timeStay(-1)
   , _timeReload(0)
   , _fixmeChAnimate(true)
 {
-	SetRespawnTime(GetDefaultRespawnTime());
 	SetAutoSwitch(false);
 }
 
@@ -292,8 +292,8 @@ void GC_Weapon::TimeStepFixed(float dt)
 	{
 		if( GetRespawn() && GetVisible() )
 		{
-			SetBlinking(_time > _timeStay - 3.0f);
-			if( _time > _timeStay )
+			SetBlinking(_time > GetStayTime() - 3.0f);
+			if( _time > GetStayTime() )
 			{
 				SetBlinking(false);
 				Disappear();

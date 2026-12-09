@@ -24,6 +24,17 @@ const BalanceVar* GetBalanceVars(size_t *count)
 	return s_vars;
 }
 
+float GetBalanceDefault(const float *var)
+{
+	for( size_t i = 0; i < sizeof(s_vars) / sizeof(s_vars[0]); ++i )
+	{
+		if( var == s_vars[i].value )
+			return s_vars[i].def;
+	}
+	assert(false);
+	return *var;
+}
+
 const BalanceVar* FindBalanceVar(const std::string &name)
 {
 	for( size_t i = 0; i < sizeof(s_vars) / sizeof(s_vars[0]); ++i )

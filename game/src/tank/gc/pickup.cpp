@@ -28,7 +28,7 @@ GC_Pickup::GC_Pickup(float x, float y)
   : _memberOf(this)
   , _label(new GC_HideLabel(x, y))
   , _radius(25.0)
-  , _timeRespawn(0)
+  , _timeRespawn(-1)
   , _timeAnimation(0)
   , _timeAttached(0)
 {
@@ -156,7 +156,7 @@ void GC_Pickup::SetRespawnTime(float respawnTime)
 
 float GC_Pickup::GetRespawnTime() const
 {
-	return _timeRespawn;
+	return _timeRespawn < 0 ? GetDefaultRespawnTime() : _timeRespawn;
 }
 
 void GC_Pickup::SetBlinking(bool blink)
@@ -222,7 +222,7 @@ void GC_Pickup::TimeStepFixed(float dt)
 		}
 		else
 		{
-			if( _timeAttached > _timeRespawn )  // FIXME
+			if( _timeAttached > GetRespawnTime() )
 				Respawn();
 		}
 	}
@@ -241,7 +241,13 @@ void GC_Pickup::Draw() const
 void GC_Pickup::MapExchange(MapFile &f)
 {
 	GC_2dSprite::MapExchange(f);
-	MAP_EXCHANGE_FLOAT(respawn_time,  _timeRespawn, GetDefaultRespawnTime());
+	// the editor wrote the standard time into every map; such a time follows the balance (F9),
+	// any other time is the map author's own
+	float standard = GetBalanceDefault(&GetDefaultRespawnTime());
+	float respawn = _timeRespawn < 0 ? standard : _timeRespawn;
+	MAP_EXCHANGE_FLOAT(respawn_time, respawn, standard);
+	if( f.loading() )
+		_timeRespawn = (respawn == standard) ? -1 : respawn;
 	MAP_EXCHANGE_STRING(on_pickup, _scriptOnPickup, "");
 }
 
@@ -297,12 +303,13 @@ void GC_Pickup::MyPropertySet::MyExchange(bool applyToObject)
 	GC_Pickup *obj = static_cast<GC_Pickup*>(GetObject());
 	if( applyToObject )
 	{
-		obj->_timeRespawn = (float) _propTimeRespawn.GetIntValue() / 1000.0f;
+		int ms = _propTimeRespawn.GetIntValue();
+		obj->_timeRespawn = (ms == int(obj->GetDefaultRespawnTime() * 1000.0f + 0.5f)) ? -1 : (float) ms / 1000.0f;
 		obj->_scriptOnPickup = _propOnPickup.GetStringValue();
 	}
 	else
 	{
-		_propTimeRespawn.SetIntValue(int(obj->_timeRespawn * 1000.0f + 0.5f));
+		_propTimeRespawn.SetIntValue(int(obj->GetRespawnTime() * 1000.0f + 0.5f));
 		_propOnPickup.SetStringValue(obj->_scriptOnPickup);
 	}
 }
@@ -318,7 +325,6 @@ IMPLEMENT_SELF_REGISTRATION(GC_pu_Health)
 GC_pu_Health::GC_pu_Health(float x, float y)
   : GC_Pickup(x, y)
 {
-	SetRespawnTime( GetDefaultRespawnTime() );
 	SetTexture("pu_health");
 }
 
@@ -368,7 +374,6 @@ IMPLEMENT_SELF_REGISTRATION(GC_pu_Mine)
 GC_pu_Mine::GC_pu_Mine(float x, float y)
   : GC_Pickup(x, y)
 {
-	SetRespawnTime( GetDefaultRespawnTime() );
 	SetTexture("item_mine");
 	SetShadow(false);
 }
@@ -403,7 +408,6 @@ IMPLEMENT_SELF_REGISTRATION(GC_pu_Shield)
 GC_pu_Shield::GC_pu_Shield(float x, float y)
   : GC_Pickup(x, y)
 {
-	SetRespawnTime( GetDefaultRespawnTime() );
 	SetTexture("pu_inv");
 	SetAutoSwitch(true);
 
@@ -519,7 +523,6 @@ GC_pu_Shock::GC_pu_Shock(float x, float y)
   : GC_Pickup(x, y)
   , _targetPosPredicted(0, 0)
 {
-	SetRespawnTime(GetDefaultRespawnTime());
 	SetAutoSwitch(false);
 	SetTexture("pu_shock");
 }
@@ -700,7 +703,6 @@ IMPLEMENT_SELF_REGISTRATION(GC_pu_Booster)
 GC_pu_Booster::GC_pu_Booster(float x, float y)
   : GC_Pickup(x, y)
 {
-	SetRespawnTime(GetDefaultRespawnTime());
 	SetTexture("pu_booster");
 }
 

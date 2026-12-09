@@ -54,7 +54,7 @@ public:
 
 public:
 	float _time;
-	float _timeStay;
+	float _timeStay; // < 0: the balance value (F9)
 	float _timeReload;
 
 	float    _angleReal;          // note that sprite rotation is predicted angle
@@ -74,7 +74,8 @@ public:
 
 	virtual void Serialize(SaveFile &f);
 
-	virtual float GetDefaultRespawnTime() const { return bal::weapon_respawn; }
+	virtual const float& GetDefaultRespawnTime() const { return bal::weapon_respawn; }
+	float GetStayTime() const { return _timeStay < 0 ? bal::weapon_stay : _timeStay; }
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh);
 	virtual void SetupAI(AIWEAPSETTINGS *pSettings) = 0;
 

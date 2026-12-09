@@ -50,7 +50,7 @@ private:
 	float     _radius;
 	float  _timeAttached;
 	float  _timeAnimation;
-	float  _timeRespawn;
+	float  _timeRespawn; // < 0: the balance value; maps keep their own time only if it is not the standard one
 
 protected:
 	virtual void Respawn();
@@ -69,7 +69,7 @@ public:
 	float GetRadius()    const { return _radius;           }
 	GC_Actor* GetCarrier() const { return GetRawPtr(_pickupCarrier); }
 
-	void  SetRespawnTime(float respawnTime);
+	void  SetRespawnTime(float respawnTime); // < 0: the balance value (F9), read at every step
 	float GetRespawnTime() const;
 
 	void SetRespawn(bool respawn) { SetFlags(GC_FLAG_PICKUP_RESPAWN, respawn); }
@@ -102,7 +102,7 @@ public:
 	virtual void Attach(GC_Actor *actor);
 	virtual void Detach();
 
-	virtual float GetDefaultRespawnTime() const = 0;
+	virtual const float& GetDefaultRespawnTime() const = 0;
 
 protected:
 	void OnOwnerMove(GC_Object *sender, void *param);
@@ -132,7 +132,7 @@ public:
 	GC_pu_Health(float x, float y);
 	GC_pu_Health(FromFile);
 
-	virtual float GetDefaultRespawnTime() const { return bal::health_respawn; }
+	virtual const float& GetDefaultRespawnTime() const { return bal::health_respawn; }
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh);
 
 	virtual void Attach(GC_Actor *actor);
@@ -149,7 +149,7 @@ public:
 	GC_pu_Mine(float x, float y);
 	GC_pu_Mine(FromFile);
 
-	virtual float GetDefaultRespawnTime() const { return bal::mine_respawn; }
+	virtual const float& GetDefaultRespawnTime() const { return bal::mine_respawn; }
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh);
 
 	virtual void Attach(GC_Actor *actor);
@@ -170,7 +170,7 @@ public:
 
 	virtual void Serialize(SaveFile &f);
 
-	virtual float GetDefaultRespawnTime() const { return bal::shield_respawn; }
+	virtual const float& GetDefaultRespawnTime() const { return bal::shield_respawn; }
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh);
 
 	virtual void Attach(GC_Actor *actor);
@@ -205,7 +205,7 @@ public:
 
 	virtual void Serialize(SaveFile &f);
 
-	virtual float GetDefaultRespawnTime() const { return bal::shock_respawn; }
+	virtual const float& GetDefaultRespawnTime() const { return bal::shock_respawn; }
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh);
 
 	virtual void Attach(GC_Actor *actor);
@@ -229,7 +229,7 @@ public:
 	virtual void RestoreEffects();
 	virtual ~GC_pu_Booster();
 
-	virtual float GetDefaultRespawnTime() const { return bal::booster_respawn; }
+	virtual const float& GetDefaultRespawnTime() const { return bal::booster_respawn; }
 	virtual void Serialize(SaveFile &f);
 
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh);

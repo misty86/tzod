@@ -112,7 +112,8 @@
 	X(zippo_relax,              1,   "Огнемёт: за сколько секунд разгорается в полную силу") \
 	X(zippo_length,             1,   "Огнемёт: длина струи (время жизни пламени), множитель") \
 	/* pickups */ \
-	X(weapon_respawn,           6,   "Оружие на карте: появление после подбора, с") \
+	X(weapon_respawn,           6,   "Оружие: появление на своём месте после того, как пропало, с") \
+	X(weapon_stay,             15,   "Выпавшее оружие: сколько лежит на земле, прежде чем пропасть, с") \
 	X(health_respawn,          15,   "Аптечка: появление, с") \
 	X(mine_respawn,            15,   "Мина: появление, с") \
 	X(shield_respawn,          30,   "Щит: появление, с") \
@@ -139,6 +140,7 @@ struct BalanceVar
 
 const BalanceVar* GetBalanceVars(size_t *count);
 const BalanceVar* FindBalanceVar(const std::string &name);
+float GetBalanceDefault(const float *var); // the 1.51.3 number of a bal:: variable
 
 // sets a value locally and updates the Lua table 'balance'; false if there is no such parameter
 bool SetBalance(const std::string &name, float value);
