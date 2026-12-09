@@ -5,33 +5,33 @@
 #include "Balance.h" // the gameplay numbers below can be tuned at run time
 
 //-----------------------------------------------------------------------------
-// z-уровни
+// z-СѓСЂРѕРІРЅРё
 enum enumZOrder
 {
-	Z_EDITOR,           // метки в редакторе
-	Z_WATER,            // вода
-	Z_GAUSS_RAY,        // луч от Гаусса (проходит под стенами и над водой)
-	Z_WALLS,            // стены
-	Z_FREE_ITEM,        // лежащий на земле предмет (не виден под танком)
-	Z_VEHICLES,         // танки
-	Z_ATTACHED_ITEM,    // предмет, установленый на танке (оружие и т.д.)
-	Z_PROJECTILE,       // летящие снаряды
-	Z_EXPLODE,          // взрывы
-	Z_VEHICLE_LABEL,    // метки на танке (прицел, здоровье, ...)
-	Z_PARTICLE,         // частицы, дым
-	Z_WOOD,             // лес
+	Z_EDITOR,           // РјРµС‚РєРё РІ СЂРµРґР°РєС‚РѕСЂРµ
+	Z_WATER,            // РІРѕРґР°
+	Z_GAUSS_RAY,        // Р»СѓС‡ РѕС‚ Р“Р°СѓСЃСЃР° (РїСЂРѕС…РѕРґРёС‚ РїРѕРґ СЃС‚РµРЅР°РјРё Рё РЅР°Рґ РІРѕРґРѕР№)
+	Z_WALLS,            // СЃС‚РµРЅС‹
+	Z_FREE_ITEM,        // Р»РµР¶Р°С‰РёР№ РЅР° Р·РµРјР»Рµ РїСЂРµРґРјРµС‚ (РЅРµ РІРёРґРµРЅ РїРѕРґ С‚Р°РЅРєРѕРј)
+	Z_VEHICLES,         // С‚Р°РЅРєРё
+	Z_ATTACHED_ITEM,    // РїСЂРµРґРјРµС‚, СѓСЃС‚Р°РЅРѕРІР»РµРЅС‹Р№ РЅР° С‚Р°РЅРєРµ (РѕСЂСѓР¶РёРµ Рё С‚.Рґ.)
+	Z_PROJECTILE,       // Р»РµС‚СЏС‰РёРµ СЃРЅР°СЂСЏРґС‹
+	Z_EXPLODE,          // РІР·СЂС‹РІС‹
+	Z_VEHICLE_LABEL,    // РјРµС‚РєРё РЅР° С‚Р°РЅРєРµ (РїСЂРёС†РµР», Р·РґРѕСЂРѕРІСЊРµ, ...)
+	Z_PARTICLE,         // С‡Р°СЃС‚РёС†С‹, РґС‹Рј
+	Z_WOOD,             // Р»РµСЃ
 	//------------------//
 	Z_COUNT,            //
 	//------------------//
-	Z_NONE = 0x7FFFFFFF // не рисуется
+	Z_NONE = 0x7FFFFFFF // РЅРµ СЂРёСЃСѓРµС‚СЃСЏ
 };
 
 
 //-----------------------------------------------------------------------------
-// Параметы таблицы фрагов
+// РџР°СЂР°РјРµС‚С‹ С‚Р°Р±Р»РёС†С‹ С„СЂР°РіРѕРІ
 #define SCORE_POS_NUMBER     16
 #define SCORE_POS_NAME       48
-#define SCORE_POS_SCORE      16 // от правого края таблицы
+#define SCORE_POS_SCORE      16 // РѕС‚ РїСЂР°РІРѕРіРѕ РєСЂР°СЏ С‚Р°Р±Р»РёС†С‹
 #define SCORE_LIMITS_LEFT    64
 #define SCORE_TIMELIMIT_TOP  16
 #define SCORE_FRAGLIMIT_TOP  36
@@ -39,12 +39,12 @@ enum enumZOrder
 #define SCORE_ROW_HEIGHT     24
 
 //-----------------------------------------------------------------------------
-// Параметры уровня
+// РџР°СЂР°РјРµС‚СЂС‹ СѓСЂРѕРІРЅСЏ
 #define LEVEL_MINSIZE   16
 #define LEVEL_MAXSIZE   512
-#define CELL_SIZE       32             // размер клетки
-#define LOCATION_SIZE   (CELL_SIZE*4)  // размер локации (должен быть как минимум
-                                       // в 1 раз больша любого объекта)
+#define CELL_SIZE       32             // СЂР°Р·РјРµСЂ РєР»РµС‚РєРё
+#define LOCATION_SIZE   (CELL_SIZE*4)  // СЂР°Р·РјРµСЂ Р»РѕРєР°С†РёРё (РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ РєР°Рє РјРёРЅРёРјСѓРј
+                                       // РІ 1 СЂР°Р· Р±РѕР»СЊС€Р° Р»СЋР±РѕРіРѕ РѕР±СЉРµРєС‚Р°)
 
 #define MAX_GAMESPEED   200
 #define MIN_GAMESPEED   20
@@ -60,21 +60,21 @@ enum enumZOrder
 
 
 //-----------------------------------------------------------------------------
-// Параметры оружия
-#define WEAP_MG_TIME_RELAX bal::minigun_relax    // время восстановления прицела у пулемета
+// РџР°СЂР°РјРµС‚СЂС‹ РѕСЂСѓР¶РёСЏ
+#define WEAP_MG_TIME_RELAX bal::minigun_relax    // РІСЂРµРјСЏ РІРѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРёСЏ РїСЂРёС†РµР»Р° Сѓ РїСѓР»РµРјРµС‚Р°
 
-#define WEAP_RL_HOMMING_FACTOR bal::rockets_homing  // к-нт наводимости ракеты
-#define WEAP_RL_HOMMING_TIME bal::rockets_homing_time    // время до потери цели для ракеты
+#define WEAP_RL_HOMMING_FACTOR bal::rockets_homing  // Рє-РЅС‚ РЅР°РІРѕРґРёРјРѕСЃС‚Рё СЂР°РєРµС‚С‹
+#define WEAP_RL_HOMMING_TIME bal::rockets_homing_time    // РІСЂРµРјСЏ РґРѕ РїРѕС‚РµСЂРё С†РµР»Рё РґР»СЏ СЂР°РєРµС‚С‹
 
 #define WEAP_BFG_TARGET_SPEED bal::bfg_target_speed
-#define WEAP_BFG_HOMMING_FACTOR bal::bfg_homing  // к-нт наводимости bfg
-#define WEAP_BFG_RADIUS bal::bfg_radius  // радиус повреждения шарика bfg
+#define WEAP_BFG_HOMMING_FACTOR bal::bfg_homing  // Рє-РЅС‚ РЅР°РІРѕРґРёРјРѕСЃС‚Рё bfg
+#define WEAP_BFG_RADIUS bal::bfg_radius  // СЂР°РґРёСѓСЃ РїРѕРІСЂРµР¶РґРµРЅРёСЏ С€Р°СЂРёРєР° bfg
 
 #define WEAP_RAM_PERCUSSION bal::ram_percussion
 
 #define WEAP_ZIPPO_TIME_RELAX bal::zippo_relax
 
-// скорости всякие
+// СЃРєРѕСЂРѕСЃС‚Рё РІСЃСЏРєРёРµ
 #define SPEED_ROCKET bal::rockets_speed
 #define SPEED_PLAZMA bal::plazma_speed
 #define SPEED_BULLET bal::minigun_speed
@@ -86,7 +86,7 @@ enum enumZOrder
 #define SPEED_FIRE bal::zippo_speed
 #define SPEED_SMOKE          vec2d(0, -40.0f)
 
-// повреждение от снарядов
+// РїРѕРІСЂРµР¶РґРµРЅРёРµ РѕС‚ СЃРЅР°СЂСЏРґРѕРІ
 #define DAMAGE_ROCKET_AK47 (bal::base_damage * bal::rockets_damage)
 #define DAMAGE_BULLET (bal::base_damage * bal::minigun_damage)
 #define DAMAGE_PLAZMA (bal::base_damage * bal::plazma_damage)
@@ -103,103 +103,103 @@ enum enumZOrder
 #define DAMAGE_RAM_ENGINE (bal::base_damage * bal::ram_damage)
 
 
-// скорость анимации
-#define ANIMATION_FPS        25.0f  // кадры в секунду
+// СЃРєРѕСЂРѕСЃС‚СЊ Р°РЅРёРјР°С†РёРё
+#define ANIMATION_FPS        25.0f  // РєР°РґСЂС‹ РІ СЃРµРєСѓРЅРґСѓ
 
 
-// Расстояние до прицела
-#define CH_DISTANCE_NORMAL  200.0f  // обычный
-#define CH_DISTANCE_THIN    150.0f  // у пулемета
+// Р Р°СЃСЃС‚РѕСЏРЅРёРµ РґРѕ РїСЂРёС†РµР»Р°
+#define CH_DISTANCE_NORMAL  200.0f  // РѕР±С‹С‡РЅС‹Р№
+#define CH_DISTANCE_THIN    150.0f  // Сѓ РїСѓР»РµРјРµС‚Р°
 
-// вращение башни танка
-#define TOWER_ROT_SPEED bal::turret_speed   // максимальная скорость
-#define TOWER_ROT_ACCEL bal::turret_accel   // ускорение
-#define TOWER_ROT_SLOWDOWN bal::turret_slowdown   // замедление
+// РІСЂР°С‰РµРЅРёРµ Р±Р°С€РЅРё С‚Р°РЅРєР°
+#define TOWER_ROT_SPEED bal::turret_speed   // РјР°РєСЃРёРјР°Р»СЊРЅР°СЏ СЃРєРѕСЂРѕСЃС‚СЊ
+#define TOWER_ROT_ACCEL bal::turret_accel   // СѓСЃРєРѕСЂРµРЅРёРµ
+#define TOWER_ROT_SLOWDOWN bal::turret_slowdown   // Р·Р°РјРµРґР»РµРЅРёРµ
 
-// время действия
+// РІСЂРµРјСЏ РґРµР№СЃС‚РІРёСЏ
 #define BOOSTER_TIME bal::booster_time
 #define PROTECT_TIME bal::shield_time
 
 
 //-----------------------------------------------------------------------------
-// полезность предметов
+// РїРѕР»РµР·РЅРѕСЃС‚СЊ РїСЂРµРґРјРµС‚РѕРІ
 
-// если полезность <= AIP_NOTREQUIRED то бот игнорирует предмет
+// РµСЃР»Рё РїРѕР»РµР·РЅРѕСЃС‚СЊ <= AIP_NOTREQUIRED С‚Рѕ Р±РѕС‚ РёРіРЅРѕСЂРёСЂСѓРµС‚ РїСЂРµРґРјРµС‚
 #define AIP_NOTREQUIRED     0.0f
 
-// эталоный уровень полезности
+// СЌС‚Р°Р»РѕРЅС‹Р№ СѓСЂРѕРІРµРЅСЊ РїРѕР»РµР·РЅРѕСЃС‚Рё
 #define AIP_NORMAL          1.0f
 
-// с расстоянием полезность уменьшается: p = (base - AIP_NORMAL * l / AI_MAX_DEPTH)
-// где base - базовый уровень полезности, l - расстояние в клетках
+// СЃ СЂР°СЃСЃС‚РѕСЏРЅРёРµРј РїРѕР»РµР·РЅРѕСЃС‚СЊ СѓРјРµРЅСЊС€Р°РµС‚СЃСЏ: p = (base - AIP_NORMAL * l / AI_MAX_DEPTH)
+// РіРґРµ base - Р±Р°Р·РѕРІС‹Р№ СѓСЂРѕРІРµРЅСЊ РїРѕР»РµР·РЅРѕСЃС‚Рё, l - СЂР°СЃСЃС‚РѕСЏРЅРёРµ РІ РєР»РµС‚РєР°С…
 
 
-#define AIP_WEAPON_NORMAL   (AIP_NORMAL)        // полезность оружия, когда танк безоружен
-#define AIP_WEAPON_FAVORITE (AIP_NORMAL / 2)    // бонус для любимого оружия
-#define AIP_WEAPON_ADVANCED (AIP_NORMAL / 2)    // полезность оружия с прицепленным бестером
-#define AIP_HEALTH          (AIP_NORMAL)        // полезность аптеки, когда здоровье танка на нуле
-#define AIP_BOOSTER         (AIP_NORMAL)        // бустер оружия
-#define AIP_BOOSTER_HAVE    (AIP_BOOSTER / 10)  // если бустер уже есть
-#define AIP_SHOCK           (AIP_NORMAL)        // электрошок
-#define AIP_INVULN          (AIP_NORMAL)        // неуязвимость
+#define AIP_WEAPON_NORMAL   (AIP_NORMAL)        // РїРѕР»РµР·РЅРѕСЃС‚СЊ РѕСЂСѓР¶РёСЏ, РєРѕРіРґР° С‚Р°РЅРє Р±РµР·РѕСЂСѓР¶РµРЅ
+#define AIP_WEAPON_FAVORITE (AIP_NORMAL / 2)    // Р±РѕРЅСѓСЃ РґР»СЏ Р»СЋР±РёРјРѕРіРѕ РѕСЂСѓР¶РёСЏ
+#define AIP_WEAPON_ADVANCED (AIP_NORMAL / 2)    // РїРѕР»РµР·РЅРѕСЃС‚СЊ РѕСЂСѓР¶РёСЏ СЃ РїСЂРёС†РµРїР»РµРЅРЅС‹Рј Р±РµСЃС‚РµСЂРѕРј
+#define AIP_HEALTH          (AIP_NORMAL)        // РїРѕР»РµР·РЅРѕСЃС‚СЊ Р°РїС‚РµРєРё, РєРѕРіРґР° Р·РґРѕСЂРѕРІСЊРµ С‚Р°РЅРєР° РЅР° РЅСѓР»Рµ
+#define AIP_BOOSTER         (AIP_NORMAL)        // Р±СѓСЃС‚РµСЂ РѕСЂСѓР¶РёСЏ
+#define AIP_BOOSTER_HAVE    (AIP_BOOSTER / 10)  // РµСЃР»Рё Р±СѓСЃС‚РµСЂ СѓР¶Рµ РµСЃС‚СЊ
+#define AIP_SHOCK           (AIP_NORMAL)        // СЌР»РµРєС‚СЂРѕС€РѕРє
+#define AIP_INVULN          (AIP_NORMAL)        // РЅРµСѓСЏР·РІРёРјРѕСЃС‚СЊ
 
 #define AI_MAX_DEPTH   50.0f
 #define AI_MAX_SIGHT   20.0f
 #define AI_MAX_LEVEL   4U
 
 //-----------------------------------------------------------------------------
-// Параметры стационарных установок
+// РџР°СЂР°РјРµС‚СЂС‹ СЃС‚Р°С†РёРѕРЅР°СЂРЅС‹С… СѓСЃС‚Р°РЅРѕРІРѕРє
 #define TURET_ROCKET_RELOAD  0.9f
 #define TURET_CANON_RELOAD   0.4f
 #define TURET_SIGHT_RADIUS   500
 
 //-----------------------------------------------------------------------------
-// Параметры игрока
-#define PLAYER_RESPAWNTIME bal::player_respawn  // задержка рождения игрока
+// РџР°СЂР°РјРµС‚СЂС‹ РёРіСЂРѕРєР°
+#define PLAYER_RESPAWNTIME bal::player_respawn  // Р·Р°РґРµСЂР¶РєР° СЂРѕР¶РґРµРЅРёСЏ РёРіСЂРѕРєР°
 
 
 //-----------------------------------------------------------------------------
-// Совместимость
+// РЎРѕРІРјРµСЃС‚РёРјРѕСЃС‚СЊ
 
 #define TXT_VERSION      "Tank: Zone of Death (1.51.3 UDP)"
 #define TXT_WNDCLASS     "TankMainWindow"
 
-// версия  файла  Save  для  первичной  проверки на корректность.
-// файлы  с  отличающейся  версией не будут отображаться в списке
+// РІРµСЂСЃРёСЏ  С„Р°Р№Р»Р°  Save  РґР»СЏ  РїРµСЂРІРёС‡РЅРѕР№  РїСЂРѕРІРµСЂРєРё РЅР° РєРѕСЂСЂРµРєС‚РЅРѕСЃС‚СЊ.
+// С„Р°Р№Р»С‹  СЃ  РѕС‚Р»РёС‡Р°СЋС‰РµР№СЃСЏ  РІРµСЂСЃРёРµР№ РЅРµ Р±СѓРґСѓС‚ РѕС‚РѕР±СЂР°Р¶Р°С‚СЊСЃСЏ РІ СЃРїРёСЃРєРµ
 #define VERSION    0x1513
 
 //-----------------------------------------------------------------------------
-// Ограничения
+// РћРіСЂР°РЅРёС‡РµРЅРёСЏ
 
-// максимальное число игроков
+// РјР°РєСЃРёРјР°Р»СЊРЅРѕРµ С‡РёСЃР»Рѕ РёРіСЂРѕРєРѕРІ
 #define MAX_PLAYERS     32
 #define MAX_HUMANS       4
 
-// максимальное число команд в командных играх (включая 0)
+// РјР°РєСЃРёРјР°Р»СЊРЅРѕРµ С‡РёСЃР»Рѕ РєРѕРјР°РЅРґ РІ РєРѕРјР°РЅРґРЅС‹С… РёРіСЂР°С… (РІРєР»СЋС‡Р°СЏ 0)
 #define MAX_TEAMS        6
 
-// максимальное время dt. Если при сильных тормозах dt вдруг
-// окажется больше, то оно принудительно будет уменьшено до MAX_DT
+// РјР°РєСЃРёРјР°Р»СЊРЅРѕРµ РІСЂРµРјСЏ dt. Р•СЃР»Рё РїСЂРё СЃРёР»СЊРЅС‹С… С‚РѕСЂРјРѕР·Р°С… dt РІРґСЂСѓРі
+// РѕРєР°Р¶РµС‚СЃСЏ Р±РѕР»СЊС€Рµ, С‚Рѕ РѕРЅРѕ РїСЂРёРЅСѓРґРёС‚РµР»СЊРЅРѕ Р±СѓРґРµС‚ СѓРјРµРЅСЊС€РµРЅРѕ РґРѕ MAX_DT
 #define MAX_DT           0.05f
 
 #define MAX_DT_FIXED     0.02f
 
 //-----------------------------------------------------------------------------
-// Типы игры
+// РўРёРїС‹ РёРіСЂС‹
 
-// режим редактора.
-// в этом режиме не активны timelimit и fraglimit,
-// редактор доступен всегда
+// СЂРµР¶РёРј СЂРµРґР°РєС‚РѕСЂР°.
+// РІ СЌС‚РѕРј СЂРµР¶РёРјРµ РЅРµ Р°РєС‚РёРІРЅС‹ timelimit Рё fraglimit,
+// СЂРµРґР°РєС‚РѕСЂ РґРѕСЃС‚СѓРїРµРЅ РІСЃРµРіРґР°
 #define GT_EDITOR        0
 
-// тип игры deathmatch. каждый сам за себя.
+// С‚РёРї РёРіСЂС‹ deathmatch. РєР°Р¶РґС‹Р№ СЃР°Рј Р·Р° СЃРµР±СЏ.
 #define GT_DEATHMATCH    1
 
 // main menu intro
 #define GT_INTRO         2
 
 //-----------------------------------------------------------------------------
-// файлы
+// С„Р°Р№Р»С‹
 #define DIR_SCRIPTS      "scripts"
 #define DIR_SAVE         "save"
 #define DIR_MAPS         "maps"

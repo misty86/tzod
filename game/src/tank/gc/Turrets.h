@@ -146,7 +146,7 @@ protected:
 	void WakeDown();
 
 public:
-	float _delta_angle;  // точность стрельбы
+	float _delta_angle;  // С‚РѕС‡РЅРѕСЃС‚СЊ СЃС‚СЂРµР»СЊР±С‹
 
 public:
 	float _time_wait;

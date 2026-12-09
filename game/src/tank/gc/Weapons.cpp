@@ -519,7 +519,7 @@ void GC_Weap_AutoCannon::Detach()
 	GC_IndicatorBar *indicator = GC_IndicatorBar::FindIndicator(this, LOCATION_BOTTOM);
 	if( indicator ) indicator->Kill();
 
-	// убиваем звук перезарядки
+	// СѓР±РёРІР°РµРј Р·РІСѓРє РїРµСЂРµР·Р°СЂСЏРґРєРё
 	FOREACH( g_level->GetList(LIST_sounds), GC_Sound, object )
 	{
 		if( GC_Sound_link::GetTypeStatic() == object->GetType() )
@@ -1094,7 +1094,7 @@ void GC_Weap_Ram::TimeStepFixed(float dt)
 
 			vec2d v = veh->_lv;
 
-			// основная струя
+			// РѕСЃРЅРѕРІРЅР°СЏ СЃС‚СЂСѓСЏ
 			{
 				const float lenght = 50.0f;
 				const vec2d &a = GetDirectionReal();
@@ -1106,7 +1106,7 @@ void GC_Weap_Ram::TimeStepFixed(float dt)
 				}
 			}
 
-			// боковые струи
+			// Р±РѕРєРѕРІС‹Рµ СЃС‚СЂСѓРё
 			for( float l = -1; l < 2; l += 2 )
 			{
 				const float lenght = 50.0f;

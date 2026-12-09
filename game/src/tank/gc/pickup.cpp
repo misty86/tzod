@@ -597,7 +597,7 @@ void GC_pu_Shock::Detach()
 GC_Vehicle* GC_pu_Shock::FindNearVehicle(const GC_RigidBodyStatic *ignore)
 {
 	//
-	// íàõîäèì áëèæàéøåãî âðàãà
+	// Ð½Ð°Ñ…Ð¾Ð´Ð¸Ð¼ Ð±Ð»Ð¸Ð¶Ð°Ð¹ÑˆÐµÐ³Ð¾ Ð²Ñ€Ð°Ð³Ð°
 	//
 
 	float min_dist = AI_MAX_SIGHT * CELL_SIZE;
@@ -608,7 +608,7 @@ GC_Vehicle* GC_pu_Shock::FindNearVehicle(const GC_RigidBodyStatic *ignore)
 	{
 		if( !pTargetObj->IsKilled() && pTargetObj != ignore )
 		{
-			// ðàññòîÿíèå äî îáúåêòà
+			// Ñ€Ð°ÑÑÑ‚Ð¾ÑÐ½Ð¸Ðµ Ð´Ð¾ Ð¾Ð±ÑŠÐµÐºÑ‚Ð°
 			dist = (GetPos() - pTargetObj->GetPos()).len();
 
 			if( dist < min_dist )
@@ -619,7 +619,7 @@ GC_Vehicle* GC_pu_Shock::FindNearVehicle(const GC_RigidBodyStatic *ignore)
 
 				if( pObstacle == pTargetObj )
 				{
-					// òðàññèðîâêà óïåðëàñü â öåëåâîé îáúåêò. çàïîìíèì åãî.
+					// Ñ‚Ñ€Ð°ÑÑÐ¸Ñ€Ð¾Ð²ÐºÐ° ÑƒÐ¿ÐµÑ€Ð»Ð°ÑÑŒ Ð² Ñ†ÐµÐ»ÐµÐ²Ð¾Ð¹ Ð¾Ð±ÑŠÐµÐºÑ‚. Ð·Ð°Ð¿Ð¾Ð¼Ð½Ð¸Ð¼ ÐµÐ³Ð¾.
 					pNearTarget = pTargetObj;
 					min_dist = dist;
 				}

@@ -212,7 +212,7 @@ void GC_VehicleVisualDummy::TimeStepFloat(float dt)
 	{
 		assert(!_parent->IsKilled());
 		assert(_parent->GetHealth() > 0);
-		                    //    +-{ ìàêñèìàëüíîå ÷èñëî ÷àñòè÷åê äûìà â ñåêóíäó }
+		                    //    +-{ Ð¼Ð°ÐºÑÐ¸Ð¼Ð°Ð»ÑŒÐ½Ð¾Ðµ Ñ‡Ð¸ÑÐ»Ð¾ Ñ‡Ð°ÑÑ‚Ð¸Ñ‡ÐµÐº Ð´Ñ‹Ð¼Ð° Ð² ÑÐµÐºÑƒÐ½Ð´Ñƒ }
 		_time_smoke += dt;  //    |
 		float smoke_dt = 1.0f / (60.0f * (1.0f - _parent->GetHealth() / (_parent->GetHealthMax() * 0.5f)));
 		for(; _time_smoke > 0; _time_smoke -= smoke_dt)
@@ -619,7 +619,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 		{
 			if( from == GetOwner() )
 			{
-				// óáèë ñåáÿ àïñòåíó =)
+				// ÑƒÐ±Ð¸Ð» ÑÐµÐ±Ñ Ð°Ð¿ÑÑ‚ÐµÐ½Ñƒ =)
 				GetOwner()->SetScore(GetOwner()->GetScore() - 1);
 				font = "font_digits_red";
 				_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_killed_him_self.Get().c_str(), GetOwner()->GetNick().c_str());
@@ -629,7 +629,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 				if( 0 != GetOwner()->GetTeam() &&
 					from->GetTeam() == GetOwner()->GetTeam() )
 				{
-					// from óáèë òîâàðèùà
+					// from ÑƒÐ±Ð¸Ð» Ñ‚Ð¾Ð²Ð°Ñ€Ð¸Ñ‰Ð°
 					from->SetScore(from->GetScore() - 1);
 					font = "font_digits_red";
 					_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_killed_his_friend_x.Get().c_str(),
@@ -638,7 +638,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 				}
 				else
 				{
-					// from óáèë âðàãà - ìîëîäåö!
+					// from ÑƒÐ±Ð¸Ð» Ð²Ñ€Ð°Ð³Ð° - Ð¼Ð¾Ð»Ð¾Ð´ÐµÑ†!
 					from->SetScore(from->GetScore() + 1);
 					font = "font_digits_green";
 					_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_killed_his_enemy_x.Get().c_str(),

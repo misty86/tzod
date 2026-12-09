@@ -84,8 +84,8 @@ struct ENVIRONMENT
 	int       pause;
 	bool      hideCursor;    // the crosshair is drawn at the mouse instead of the Windows cursor
 
-	int       nNeedCursor;   // счетчик контроллеров, которым нужен курсор
-	bool      minimized;     // признак свернутости главного окна.
+	int       nNeedCursor;   // СЃС‡РµС‚С‡РёРє РєРѕРЅС‚СЂРѕР»Р»РµСЂРѕРІ, РєРѕС‚РѕСЂС‹Рј РЅСѓР¶РµРЅ РєСѓСЂСЃРѕСЂ
+	bool      minimized;     // РїСЂРёР·РЅР°Рє СЃРІРµСЂРЅСѓС‚РѕСЃС‚Рё РіР»Р°РІРЅРѕРіРѕ РѕРєРЅР°.
 
 	HWND      hMainWnd;      // handle to main application window
 };

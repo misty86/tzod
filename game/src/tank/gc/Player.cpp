@@ -132,7 +132,7 @@ void GC_Player::MapExchange(MapFile &f)
 void GC_Player::Kill()
 {
 	if( _vehicle )
-		_vehicle->Kill(); // Ó·˙ÂÍÚ ·Û‰ÂÚ ÓÒ‚Ó·ÓÊ‰ÂÌ ‚ OnVehicleKill()
+		_vehicle->Kill(); // –æ–±—ä–µ–∫—Ç –±—É–¥–µ—Ç –æ—Å–≤–æ–±–æ–∂–¥–µ–Ω –≤ OnVehicleKill()
 	GC_Service::Kill();
 }
 
@@ -202,7 +202,7 @@ void GC_Player::TimeStepFixed(float dt)
 			std::vector<GC_SpawnPoint*> points;
 			GC_SpawnPoint *pSpawnPoint;
 
-			GC_SpawnPoint *pBestPoint = NULL; // ÓÔÚËÏ‡Î¸Ì‡ˇ ÚÓ˜Í‡
+			GC_SpawnPoint *pBestPoint = NULL; // –æ–ø—Ç–∏–º–∞–ª—å–Ω–∞—è —Ç–æ—á–∫–∞
 			float max_dist = -1;
 
 			FOREACH( g_level->GetList(LIST_respawns), GC_SpawnPoint, object )

@@ -17,12 +17,12 @@ class GC_Explosion : public GC_2dSprite
 	DECLARE_SELF_REGISTRATION(GC_Explosion);
 protected:
 
-	// узел поля (клетка)
+	// СѓР·РµР» РїРѕР»СЏ (РєР»РµС‚РєР°)
 	struct FieldNode
 	{
 		FieldNode *parent;
 
-		// размер одной клетки по горизонтали = 12; по диагонали = 17
+		// СЂР°Р·РјРµСЂ РѕРґРЅРѕР№ РєР»РµС‚РєРё РїРѕ РіРѕСЂРёР·РѕРЅС‚Р°Р»Рё = 12; РїРѕ РґРёР°РіРѕРЅР°Р»Рё = 17
 		unsigned int x        : 10;
 		unsigned int y        : 10;
 		unsigned int distance : 10;

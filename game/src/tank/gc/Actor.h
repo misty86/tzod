@@ -24,8 +24,8 @@ class GC_Actor : public GC_Object
 
 	typedef std::list<Context>::iterator CONTEXTS_ITERATOR;
 
-	std::list<Context> _contexts;    // список контекстов данного объекта
-	Location           _location;    // координаты в контексте.
+	std::list<Context> _contexts;    // СЃРїРёСЃРѕРє РєРѕРЅС‚РµРєСЃС‚РѕРІ РґР°РЅРЅРѕРіРѕ РѕР±СЉРµРєС‚Р°
+	Location           _location;    // РєРѕРѕСЂРґРёРЅР°С‚С‹ РІ РєРѕРЅС‚РµРєСЃС‚Рµ.
 
 	vec2d _pos;
 

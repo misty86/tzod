@@ -26,27 +26,27 @@ class Field;
 class FieldCell
 {
 public:
-	static unsigned long _sessionId;    // идентификатор текущей сессии
+	static unsigned long _sessionId;    // РёРґРµРЅС‚РёС„РёРєР°С‚РѕСЂ С‚РµРєСѓС‰РµР№ СЃРµСЃСЃРёРё
 	//-----------------------------
-	short _x, _y;                       // координаты клетки
+	short _x, _y;                       // РєРѕРѕСЂРґРёРЅР°С‚С‹ РєР»РµС‚РєРё
 	//-----------------------------
-	unsigned long _mySession;        // сессия, в которой данная клетка была проверена
+	unsigned long _mySession;        // СЃРµСЃСЃРёСЏ, РІ РєРѕС‚РѕСЂРѕР№ РґР°РЅРЅР°СЏ РєР»РµС‚РєР° Р±С‹Р»Р° РїСЂРѕРІРµСЂРµРЅР°
 	//-----------------------------
 	GC_RigidBodyStatic **_ppObjects;
 	unsigned char _objCount;
-	unsigned char _prop;             // 0 - свободно, 1 - пробиваемо, 0xFF - непробиваемо
+	unsigned char _prop;             // 0 - СЃРІРѕР±РѕРґРЅРѕ, 1 - РїСЂРѕР±РёРІР°РµРјРѕ, 0xFF - РЅРµРїСЂРѕР±РёРІР°РµРјРѕ
 	//-----------------------------
 	void UpdateProperties();
 	FieldCell()
 	{
 		_ppObjects   = NULL;
 		_objCount    = 0;
-		_prop        = 0;     // свободно
+		_prop        = 0;     // СЃРІРѕР±РѕРґРЅРѕ
 		_mySession   = 0xffffffff;
 	}
 public:
 
-	const FieldCell *_prevCell; // предыдущая клетка пути
+	const FieldCell *_prevCell; // РїСЂРµРґС‹РґСѓС‰Р°СЏ РєР»РµС‚РєР° РїСѓС‚Рё
 
 	inline int GetObjectsCount() const { return _objCount; }
 	inline GC_RigidBodyStatic* GetObject(int index) const { return _ppObjects[index]; }
@@ -74,8 +74,8 @@ public:
 	inline float Before() const { return _before; }
 
 private:
-	float _before;          // стоимость пути до данной клетки
-	float _total;                // оценка общей стоимости пути
+	float _before;          // СЃС‚РѕРёРјРѕСЃС‚СЊ РїСѓС‚Рё РґРѕ РґР°РЅРЅРѕР№ РєР»РµС‚РєРё
+	float _total;                // РѕС†РµРЅРєР° РѕР±С‰РµР№ СЃС‚РѕРёРјРѕСЃС‚Рё РїСѓС‚Рё
 
 	FieldCell(const FieldCell &other); // no copy
 	FieldCell& operator = (const FieldCell &other);
@@ -227,8 +227,8 @@ public:
 /////////////////////////////////////
 //settings
 	bool    _frozen;
-	bool    _limitHit;  // достигнут fraglimit или timelimit
-	float   _sx, _sy;   // размер уровня
+	bool    _limitHit;  // РґРѕСЃС‚РёРіРЅСѓС‚ fraglimit РёР»Рё timelimit
+	float   _sx, _sy;   // СЂР°Р·РјРµСЂ СѓСЂРѕРІРЅСЏ
 
 	int _locationsX;
 	int _locationsY;
@@ -377,14 +377,14 @@ public:
 
 	GC_RigidBodyStatic* TraceNearest( Grid<ObjectList> &list,
 	                             const GC_RigidBodyStatic* ignore,
-	                             const vec2d &x0,      // координаты начала
-	                             const vec2d &a,       // направление
+	                             const vec2d &x0,      // РєРѕРѕСЂРґРёРЅР°С‚С‹ РЅР°С‡Р°Р»Р°
+	                             const vec2d &a,       // РЅР°РїСЂР°РІР»РµРЅРёРµ
 	                             vec2d *ht   = NULL,
 	                             vec2d *norm = NULL) const;
 
 	void TraceAll( Grid<ObjectList> &list,
-	               const vec2d &x0,      // координаты начала
-	               const vec2d &a,       // направление
+	               const vec2d &x0,      // РєРѕРѕСЂРґРёРЅР°С‚С‹ РЅР°С‡Р°Р»Р°
+	               const vec2d &a,       // РЅР°РїСЂР°РІР»РµРЅРёРµ
 	               std::vector<CollisionPoint> &result) const;
 
 	template<class SelectorType>

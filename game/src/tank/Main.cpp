@@ -81,7 +81,7 @@ static void OnPrintScreen()
 {
 	PLAY(SND_Screenshot, vec2d(0, 0));
 
-	// ξοπεδελÿεμ Ή τΰιλΰ
+	// ΠΎΠΏΡ€ΠµΠ΄ΠµΠ»ΡΠµΠΌ β„– Ρ„Π°ΠΉΠ»Π°
 
 	CreateDirectory(DIR_SCREENSHOTS, NULL);
 	SetCurrentDirectory(DIR_SCREENSHOTS);

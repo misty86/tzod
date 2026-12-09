@@ -263,7 +263,7 @@ EditorModeListenerHelper::~EditorModeListenerHelper()
 
 ////////////////////////////////////////////////////////////
 
-// в конструкторе нельзя создавать игровые объекты
+// РІ РєРѕРЅСЃС‚СЂСѓРєС‚РѕСЂРµ РЅРµР»СЊР·СЏ СЃРѕР·РґР°РІР°С‚СЊ РёРіСЂРѕРІС‹Рµ РѕР±СЉРµРєС‚С‹
 Level::Level()
   : _modeEditor(false)
   , _steps(0)
@@ -1050,8 +1050,8 @@ bool Level::CalcOutstrip( const vec2d &fp, // fire point
 
 GC_RigidBodyStatic* Level::TraceNearest( Grid<ObjectList> &list,
                                          const GC_RigidBodyStatic* ignore,
-                                         const vec2d &x0,      // координаты начала
-                                         const vec2d &a,       // направление
+                                         const vec2d &x0,      // РєРѕРѕСЂРґРёРЅР°С‚С‹ РЅР°С‡Р°Р»Р°
+                                         const vec2d &a,       // РЅР°РїСЂР°РІР»РµРЅРёРµ
                                          vec2d *ht,
                                          vec2d *norm) const
 {
@@ -1104,8 +1104,8 @@ GC_RigidBodyStatic* Level::TraceNearest( Grid<ObjectList> &list,
 }
 
 void Level::TraceAll( Grid<ObjectList> &list,
-                      const vec2d &x0,      // координаты начала
-                      const vec2d &a,       // направление
+                      const vec2d &x0,      // РєРѕРѕСЂРґРёРЅР°С‚С‹ РЅР°С‡Р°Р»Р°
+                      const vec2d &a,       // РЅР°РїСЂР°РІР»РµРЅРёРµ
                       std::vector<CollisionPoint> &result) const
 {
 	struct SelectAll

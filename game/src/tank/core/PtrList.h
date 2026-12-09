@@ -109,7 +109,7 @@ public:
 	};
 
 
-	class safe_iterator : public base_iterator  // обеспечивает подсчет ссылок
+	class safe_iterator : public base_iterator  // РѕР±РµСЃРїРµС‡РёРІР°РµС‚ РїРѕРґСЃС‡РµС‚ СЃСЃС‹Р»РѕРє
 	{
 	public:
 		safe_iterator() : _node(NULL) {}

@@ -161,20 +161,20 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 		}
 	}
 
-	// получение настроек оружия
+	// РїРѕР»СѓС‡РµРЅРёРµ РЅР°СЃС‚СЂРѕРµРє РѕСЂСѓР¶РёСЏ
 	AIWEAPSETTINGS weapSettings;
 	if( GetVehicle()->GetWeapon() )
 		GetVehicle()->GetWeapon()->SetupAI(&weapSettings);
 
 //	return;
 
-	// принятие решения
+	// РїСЂРёРЅСЏС‚РёРµ СЂРµС€РµРЅРёСЏ
 	if( _jobManager.TakeJob(this) )
 		SelectState(&weapSettings);
 
 
-	// установка _currentOffset для понижения меткости стрельбы
-	const float acc_speed = 0.4f; // угловая скорость движения мнимой цели
+	// СѓСЃС‚Р°РЅРѕРІРєР° _currentOffset РґР»СЏ РїРѕРЅРёР¶РµРЅРёСЏ РјРµС‚РєРѕСЃС‚Рё СЃС‚СЂРµР»СЊР±С‹
+	const float acc_speed = 0.4f; // СѓРіР»РѕРІР°СЏ СЃРєРѕСЂРѕСЃС‚СЊ РґРІРёР¶РµРЅРёСЏ РјРЅРёРјРѕР№ С†РµР»Рё
 	if( dynamic_cast<GC_Vehicle *>(GetRawPtr(_target)) )
 	{
 		float len = fabsf(_desiredOffset - _currentOffset);
@@ -207,7 +207,7 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 		_currentOffset = 0;
 	}
 
-	// исполнение принятого решения
+	// РёСЃРїРѕР»РЅРµРЅРёРµ РїСЂРёРЅСЏС‚РѕРіРѕ СЂРµС€РµРЅРёСЏ
 	DoState(&vs, &weapSettings);
 	
 	_backTime -= dt;
@@ -228,7 +228,7 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 
 
 	//
-	// управление фарами
+	// СѓРїСЂР°РІР»РµРЅРёРµ С„Р°СЂР°РјРё
 	//
 	switch( _level )
 	{
@@ -299,29 +299,29 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 		open.pop();
 
 		if( cn.GetX() == end_x && cn.GetY() == end_y )
-			break; // путь найден
+			break; // РїСѓС‚СЊ РЅР°Р№РґРµРЅ
 
 
-		// порядок проверки соседних узлов
+		// РїРѕСЂСЏРґРѕРє РїСЂРѕРІРµСЂРєРё СЃРѕСЃРµРґРЅРёС… СѓР·Р»РѕРІ
 		//    4 | 0 | 6
 		//   ---+---+---
 		//    2 | n | 3
 		//   ---+---+---
 		//    7 | 1 | 5
 		//                         0  1  2  3  4  5  6  7
-		static int   per_x[8] = {  0, 0,-1, 1,-1, 1, 1,-1 };  // смещение клетки по x
-		static int   per_y[8] = { -1, 1, 0, 0,-1, 1,-1, 1 };  // смещение клетки по y
+		static int   per_x[8] = {  0, 0,-1, 1,-1, 1, 1,-1 };  // СЃРјРµС‰РµРЅРёРµ РєР»РµС‚РєРё РїРѕ x
+		static int   per_y[8] = { -1, 1, 0, 0,-1, 1,-1, 1 };  // СЃРјРµС‰РµРЅРёРµ РєР»РµС‚РєРё РїРѕ y
 		static float dist [8] = {
 			1.0f, 1.0f, 1.0f, 1.0f,
-			1.4142f, 1.4142f, 1.4142f, 1.4142f };             // стоимость пути
+			1.4142f, 1.4142f, 1.4142f, 1.4142f };             // СЃС‚РѕРёРјРѕСЃС‚СЊ РїСѓС‚Рё
 
-		// для проверки проходимости по диагонали
+		// РґР»СЏ РїСЂРѕРІРµСЂРєРё РїСЂРѕС…РѕРґРёРјРѕСЃС‚Рё РїРѕ РґРёР°РіРѕРЅР°Р»Рё
 		//                           4     5     6     7
 		static int check_diag[] = { 0,2,  1,3,  3,0,  2,1 };
 
 		for( int i = 0; i < 8; ++i )
 		{
-			if( i > 3 ) // проверка проходимости по диагонали
+			if( i > 3 ) // РїСЂРѕРІРµСЂРєР° РїСЂРѕС…РѕРґРёРјРѕСЃС‚Рё РїРѕ РґРёР°РіРѕРЅР°Р»Рё
 			if( !CheckCell(field(cn.GetX() + per_x[check_diag[(i-4)*2  ]],
 			                     cn.GetY() + per_y[check_diag[(i-4)*2  ]])) ||
 			    !CheckCell(field(cn.GetX() + per_x[check_diag[(i-4)*2+1]],
@@ -334,7 +334,7 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 			FieldCell &next = field(cn.GetX() + per_x[i], cn.GetY() + per_y[i]);
 			if( CheckCell(next) )
 			{
-				// увеличение стоимости пути при пробивании сквозь стены
+				// СѓРІРµР»РёС‡РµРЅРёРµ СЃС‚РѕРёРјРѕСЃС‚Рё РїСѓС‚Рё РїСЂРё РїСЂРѕР±РёРІР°РЅРёРё СЃРєРІРѕР·СЊ СЃС‚РµРЅС‹
 				float dist_mult = 1;
 				if( 1 == next.Properties() )
 					dist_mult = ws->fDistanceMultipler;
@@ -366,14 +366,14 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 
 	if( field(end_x, end_y).IsChecked() )
 	{
-		// путь найден
+		// РїСѓС‚СЊ РЅР°Р№РґРµРЅ
 		const FieldCell *cell = &field(end_x, end_y);
 		float distance = cell->Before();
 
 		if( !bTest )
 		{
 			//
-			// создание нового пути
+			// СЃРѕР·РґР°РЅРёРµ РЅРѕРІРѕРіРѕ РїСѓС‚Рё
 			//
 
 			ClearPath();
@@ -398,8 +398,8 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 					GC_RigidBodyStatic *object = cell->GetObject(i);
 
 					//
-					// этот блок запрещает мочить свои стационарки.
-					//  (не самая лучшая реализация)
+					// СЌС‚РѕС‚ Р±Р»РѕРє Р·Р°РїСЂРµС‰Р°РµС‚ РјРѕС‡РёС‚СЊ СЃРІРѕРё СЃС‚Р°С†РёРѕРЅР°СЂРєРё.
+					//  (РЅРµ СЃР°РјР°СЏ Р»СѓС‡С€Р°СЏ СЂРµР°Р»РёР·Р°С†РёСЏ)
 					//
 					if( GetTeam() && _level > 0 )
 					{
@@ -419,7 +419,7 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 		return distance;
 	}
 
-	// путь не найден
+	// РїСѓС‚СЊ РЅРµ РЅР°Р№РґРµРЅ
 	return -1;
 }
 
@@ -434,7 +434,7 @@ void GC_PlayerAI::SmoothPath()
 	std::list<PathNode>::iterator it[4], tmp;
 
 	//
-	// сглаживание углов
+	// СЃРіР»Р°Р¶РёРІР°РЅРёРµ СѓРіР»РѕРІ
 	//
 	if( _path.size() > 4 )
 	{
@@ -454,7 +454,7 @@ void GC_PlayerAI::SmoothPath()
 
 
 	//
-	// интерполяция сплайном
+	// РёРЅС‚РµСЂРїРѕР»СЏС†РёСЏ СЃРїР»Р°Р№РЅРѕРј
 	//
 
 	tmp = _path.begin();
@@ -632,7 +632,7 @@ void GC_PlayerAI::TowerTo(VehicleState *pState, const vec2d &x, bool bFire, cons
 	}
 }
 
-// оценка полезности атаки данной цели
+// РѕС†РµРЅРєР° РїРѕР»РµР·РЅРѕСЃС‚Рё Р°С‚Р°РєРё РґР°РЅРЅРѕР№ С†РµР»Рё
 AIPRIORITY GC_PlayerAI::GetTargetRate(GC_Vehicle *target)
 {
 	assert(target);
@@ -642,7 +642,7 @@ AIPRIORITY GC_PlayerAI::GetTargetRate(GC_Vehicle *target)
 	if( !target->GetOwner() ||
 		(0 != target->GetOwner()->GetTeam() && target->GetOwner()->GetTeam() == GetTeam()) )
 	{
-		return AIP_NOTREQUIRED; // своих и буздушных не атакуем
+		return AIP_NOTREQUIRED; // СЃРІРѕРёС… Рё Р±СѓР·РґСѓС€РЅС‹С… РЅРµ Р°С‚Р°РєСѓРµРј
 	}
 
 	AIPRIORITY p = AIP_NORMAL;
@@ -653,7 +653,7 @@ AIPRIORITY GC_PlayerAI::GetTargetRate(GC_Vehicle *target)
 	return p;
 }
 
-// return TRUE еслт цель найдена
+// return TRUE РµСЃР»С‚ С†РµР»СЊ РЅР°Р№РґРµРЅР°
 bool GC_PlayerAI::FindTarget(/*out*/ AIITEMINFO &info, const AIWEAPSETTINGS *ws)
 {
 	if( !GetVehicle()->GetWeapon() ) return FALSE;
@@ -664,7 +664,7 @@ bool GC_PlayerAI::FindTarget(/*out*/ AIITEMINFO &info, const AIWEAPSETTINGS *ws)
 	std::vector<TargetDesc> targets;
 
 	//
-	// проверяем цели
+	// РїСЂРѕРІРµСЂСЏРµРј С†РµР»Рё
 	//
 
 	FOREACH( g_level->GetList(LIST_vehicles), GC_Vehicle, object )
@@ -812,7 +812,7 @@ void GC_PlayerAI::SelectFavoriteWeapon()
 	}
 }
 
-// вычисление координат мнимой цели для стрельбы на опережение
+// РІС‹С‡РёСЃР»РµРЅРёРµ РєРѕРѕСЂРґРёРЅР°С‚ РјРЅРёРјРѕР№ С†РµР»Рё РґР»СЏ СЃС‚СЂРµР»СЊР±С‹ РЅР° РѕРїРµСЂРµР¶РµРЅРёРµ
 void GC_PlayerAI::CalcOutstrip(GC_Vehicle *target, float Vp, vec2d &fake)
 {
 	ASSERT_TYPE(target, GC_Vehicle);
@@ -893,7 +893,7 @@ void GC_PlayerAI::SetL2(aiState_l2 new_state)
 	_aiState_l2 = new_state;
 }
 
-// выбор действия
+// РІС‹Р±РѕСЂ РґРµР№СЃС‚РІРёСЏ
 void GC_PlayerAI::ProcessAction(const AIWEAPSETTINGS *ws)
 {
 	AIITEMINFO ii_item;
@@ -1010,7 +1010,7 @@ bool GC_PlayerAI::Pickup(GC_Pickup *p)
 }
 
 
-//Оценка ситуации, принятие решения
+//РћС†РµРЅРєР° СЃРёС‚СѓР°С†РёРё, РїСЂРёРЅСЏС‚РёРµ СЂРµС€РµРЅРёСЏ
 void GC_PlayerAI::SelectState(const AIWEAPSETTINGS *ws)
 {
 	assert(GetVehicle());
@@ -1027,10 +1027,10 @@ void GC_PlayerAI::SelectState(const AIWEAPSETTINGS *ws)
 
 	switch( _aiState_l2 )
 	{
-	case L2_PICKUP: // едем прокачиваться
+	case L2_PICKUP: // РµРґРµРј РїСЂРѕРєР°С‡РёРІР°С‚СЊСЃСЏ
 	{
 	} break;
-	case L2_ATTACK: // атакуем игрока
+	case L2_ATTACK: // Р°С‚Р°РєСѓРµРј РёРіСЂРѕРєР°
 	{
 		assert(_target);
 	} break;
@@ -1061,14 +1061,14 @@ void GC_PlayerAI::SetActive(bool active)
 	_isActive = active;
 }
 
-// Исполнение принятого решения
+// РСЃРїРѕР»РЅРµРЅРёРµ РїСЂРёРЅСЏС‚РѕРіРѕ СЂРµС€РµРЅРёСЏ
 void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 {
 	if( L1_NONE != _aiState_l1 )
-		return; // ожидание реакции на сообщение
+		return; // РѕР¶РёРґР°РЅРёРµ СЂРµР°РєС†РёРё РЅР° СЃРѕРѕР±С‰РµРЅРёРµ
 
 	//
-	// удаление ненужных узловых точек
+	// СѓРґР°Р»РµРЅРёРµ РЅРµРЅСѓР¶РЅС‹С… СѓР·Р»РѕРІС‹С… С‚РѕС‡РµРє
 	//
 
 
@@ -1186,7 +1186,7 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 
 
 
-	// проверка убитости основной цели
+	// РїСЂРѕРІРµСЂРєР° СѓР±РёС‚РѕСЃС‚Рё РѕСЃРЅРѕРІРЅРѕР№ С†РµР»Рё
 	if( _target && _target->IsKilled() )
 	{
 		FreeTarget(); // free killed target
@@ -1202,7 +1202,7 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 
 
 	//
-	// пробуем атаковать основную цель
+	// РїСЂРѕР±СѓРµРј Р°С‚Р°РєРѕРІР°С‚СЊ РѕСЃРЅРѕРІРЅСѓСЋ С†РµР»СЊ
 	//
 	if( _target && IsTargetVisible(GetRawPtr(_target)))
 	{
@@ -1232,7 +1232,7 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 	}
 
 	//
-	// пробуем атаковать побочную цель
+	// РїСЂРѕР±СѓРµРј Р°С‚Р°РєРѕРІР°С‚СЊ РїРѕР±РѕС‡РЅСѓСЋ С†РµР»СЊ
 	//
 	else if( !_attackList.empty() && IsTargetVisible(GetRawPtr(_attackList.front())) )
 	{
@@ -1304,7 +1304,7 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 
 
 	//
-	// обычное следование пути
+	// РѕР±С‹С‡РЅРѕРµ СЃР»РµРґРѕРІР°РЅРёРµ РїСѓС‚Рё
 	//
 
 	float dst = (currentPos - _arrivalPoint).sqr();
@@ -1324,7 +1324,7 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 	//if( GetVehicle()->_lv.len() < GetVehicle()->GetMaxSpeed() * 0.1f
 	//	/* && engine_working_time > 1 sec */ )
 	//{
-	//	// застряли :(
+	//	// Р·Р°СЃС‚СЂСЏР»Рё :(
 	//	SetL1(L1_STICK);
 	//	_pickupCurrent = NULL;
 	//}
@@ -1345,7 +1345,7 @@ bool GC_PlayerAI::IsTargetVisible(GC_RigidBodyStatic *target, GC_RigidBodyStatic
 
 	if( object && object != target )
 	{
-		// может возникнуть ошибка, если цель убита
+		// РјРѕР¶РµС‚ РІРѕР·РЅРёРєРЅСѓС‚СЊ РѕС€РёР±РєР°, РµСЃР»Рё С†РµР»СЊ СѓР±РёС‚Р°
 		if( ppObstacle ) *ppObstacle = object;
 		return false;
 	}

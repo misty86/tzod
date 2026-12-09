@@ -17,6 +17,8 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_compile_definitions(WIN32 _WINDOWS _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
 add_compile_options(/W3 /wd4996 /wd4244 /wd4267 /wd4305 /MP)
+# sources are UTF-8; the strings in the exe stay in cp1251, the code page of the game's font and of lang.cfg
+add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/source-charset:utf-8;/execution-charset:.1251>")
 
 ###############################################################################
 # third party, as vendored by the original author

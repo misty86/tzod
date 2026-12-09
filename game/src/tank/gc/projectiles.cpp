@@ -257,7 +257,7 @@ GC_Rocket::GC_Rocket(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore,
 
 			vec2d a = target - GetPos();
 
-			// êîñèíóñ óãëà íàïğàâëåíèÿ íà öåëü
+			// ĞºĞ¾ÑĞ¸Ğ½ÑƒÑ ÑƒĞ³Ğ»Ğ° Ğ½Ğ°Ğ¿Ñ€Ğ°Ğ²Ğ»ĞµĞ½Ğ¸Ñ Ğ½Ğ° Ñ†ĞµĞ»ÑŒ
 			float cosinus = (a * GetDirection()) / a.len();
 
 			if( cosinus > nearest_cosinus )
@@ -267,7 +267,7 @@ GC_Rocket::GC_Rocket(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore,
 			}
 		}
 
-		// âûáèğàåì òîëüêî åñëè áëèæå 20 ãğàäóñîâ
+		// Ğ²Ñ‹Ğ±Ğ¸Ñ€Ğ°ĞµĞ¼ Ñ‚Ğ¾Ğ»ÑŒĞºĞ¾ ĞµÑĞ»Ğ¸ Ğ±Ğ»Ğ¸Ğ¶Ğµ 20 Ğ³Ñ€Ğ°Ğ´ÑƒÑĞ¾Ğ²
 		if( nearest_cosinus > 0.94f )
 		{
 			_target = WrapRawPtr(pNearestTarget);
@@ -608,13 +608,13 @@ void GC_BfgCore::FindTarget()
 	{
 		if( veh->IsKilled() || GetOwner() == veh->GetOwner() ) continue;
 
-		// ïğîâåğêà âèäèìîñòè öåëè
+		// Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞ° Ğ²Ğ¸Ğ´Ğ¸Ğ¼Ğ¾ÑÑ‚Ğ¸ Ñ†ĞµĞ»Ğ¸
 		if( veh != g_level->TraceNearest(g_level->grid_rigid_s,
 			GetIgnore(), GetPos(), veh->GetPos() - GetPos()) ) continue;
 
 		vec2d a = veh->GetPos() - GetPos();
 
-		// êîñèíóñ óãëà íàïğàâëåíèÿ íà öåëü
+		// ĞºĞ¾ÑĞ¸Ğ½ÑƒÑ ÑƒĞ³Ğ»Ğ° Ğ½Ğ°Ğ¿Ñ€Ğ°Ğ²Ğ»ĞµĞ½Ğ¸Ñ Ğ½Ğ° Ñ†ĞµĞ»ÑŒ
 		float cosinus = (a * GetDirection()) / a.len();
 
 		if( cosinus > nearest_cosinus )
@@ -624,7 +624,7 @@ void GC_BfgCore::FindTarget()
 		}
 	}
 
-	// âûáèğàåì òîëüêî åñëè áëèæå 30 ãğàäóñîâ
+	// Ğ²Ñ‹Ğ±Ğ¸Ñ€Ğ°ĞµĞ¼ Ñ‚Ğ¾Ğ»ÑŒĞºĞ¾ ĞµÑĞ»Ğ¸ Ğ±Ğ»Ğ¸Ğ¶Ğµ 30 Ğ³Ñ€Ğ°Ğ´ÑƒÑĞ¾Ğ²
 	if( nearest_cosinus > 0.87f )
 		_target = pNearestTarget;
 }

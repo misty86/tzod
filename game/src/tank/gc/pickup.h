@@ -92,8 +92,8 @@ public:
 	void SetBlinking(bool blink);
 	bool GetBlinking() const { return CheckFlags(GC_FLAG_PICKUP_BLINK); }
 
-	// оценка полезности предмета для данного танка.
-	// если 0, то предмет бесполезен и его не нужно брать
+	// РѕС†РµРЅРєР° РїРѕР»РµР·РЅРѕСЃС‚Рё РїСЂРµРґРјРµС‚Р° РґР»СЏ РґР°РЅРЅРѕРіРѕ С‚Р°РЅРєР°.
+	// РµСЃР»Рё 0, С‚Рѕ РїСЂРµРґРјРµС‚ Р±РµСЃРїРѕР»РµР·РµРЅ Рё РµРіРѕ РЅРµ РЅСѓР¶РЅРѕ Р±СЂР°С‚СЊ
 	virtual AIPRIORITY GetPriority(GC_Vehicle *veh) { return AIP_NORMAL; }
 
 	// default implementation searches for the nearest vehicle

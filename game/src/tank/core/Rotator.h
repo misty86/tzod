@@ -1,11 +1,11 @@
 // Rotator.h: interface for the Rotator class.
 //
-// описание:
-// - моделирует вращение инертного тела под действием постоянной силы.
+// РѕРїРёСЃР°РЅРёРµ:
+// - РјРѕРґРµР»РёСЂСѓРµС‚ РІСЂР°С‰РµРЅРёРµ РёРЅРµСЂС‚РЅРѕРіРѕ С‚РµР»Р° РїРѕРґ РґРµР№СЃС‚РІРёРµРј РїРѕСЃС‚РѕСЏРЅРЅРѕР№ СЃРёР»С‹.
 //
-// замечания:
-// - точность расчета не зависит от шага dt
-// - управляющие команды можно посылать только после process_dt()
+// Р·Р°РјРµС‡Р°РЅРёСЏ:
+// - С‚РѕС‡РЅРѕСЃС‚СЊ СЂР°СЃС‡РµС‚Р° РЅРµ Р·Р°РІРёСЃРёС‚ РѕС‚ С€Р°РіР° dt
+// - СѓРїСЂР°РІР»СЏСЋС‰РёРµ РєРѕРјР°РЅРґС‹ РјРѕР¶РЅРѕ РїРѕСЃС‹Р»Р°С‚СЊ С‚РѕР»СЊРєРѕ РїРѕСЃР»Рµ process_dt()
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -13,15 +13,15 @@
 
 enum RotatorState
 {
-	RS_STOPPED,         // остановлен
-	RS_RIGHT,           // включен и поворачивается с ускорением +_accel_current
-	RS_LEFT,            // включен и поворачивается с ускорением -_accel_current
-	RS_DEACTIVATED,     // включен и останавливается с ускорением _accel_stop
-	RS_GETTING_ANGLE    // поворачивается на заданный угол
+	RS_STOPPED,         // РѕСЃС‚Р°РЅРѕРІР»РµРЅ
+	RS_RIGHT,           // РІРєР»СЋС‡РµРЅ Рё РїРѕРІРѕСЂР°С‡РёРІР°РµС‚СЃСЏ СЃ СѓСЃРєРѕСЂРµРЅРёРµРј +_accel_current
+	RS_LEFT,            // РІРєР»СЋС‡РµРЅ Рё РїРѕРІРѕСЂР°С‡РёРІР°РµС‚СЃСЏ СЃ СѓСЃРєРѕСЂРµРЅРёРµРј -_accel_current
+	RS_DEACTIVATED,     // РІРєР»СЋС‡РµРЅ Рё РѕСЃС‚Р°РЅР°РІР»РёРІР°РµС‚СЃСЏ СЃ СѓСЃРєРѕСЂРµРЅРёРµРј _accel_stop
+	RS_GETTING_ANGLE    // РїРѕРІРѕСЂР°С‡РёРІР°РµС‚СЃСЏ РЅР° Р·Р°РґР°РЅРЅС‹Р№ СѓРіРѕР»
 };
 
-// Rotator самостоятельно переключается в режим RS_STOPPED
-// из режимов RS_DEACTIVATED и RS_GETTING_ANGLE
+// Rotator СЃР°РјРѕСЃС‚РѕСЏС‚РµР»СЊРЅРѕ РїРµСЂРµРєР»СЋС‡Р°РµС‚СЃСЏ РІ СЂРµР¶РёРј RS_STOPPED
+// РёР· СЂРµР¶РёРјРѕРІ RS_DEACTIVATED Рё RS_GETTING_ANGLE
 
 class GC_Sound;
 class SaveFile;
@@ -53,7 +53,7 @@ public:
 		return _state;
 	}
 
-	// настройка
+	// РЅР°СЃС‚СЂРѕР№РєР°
 	void reset(float angle, float velocity, float limit, float current, float stop);
 	void setl(float limit, float current, float stop);
 	float geta() const { return (RS_STOPPED == _state || RS_DEACTIVATED == _state) ? _rCurrent : _angle_target;}
@@ -63,17 +63,17 @@ public:
 	bool process_dt(float dt);  // return true if angle changes
 
 
-	// управляющие команды
+	// СѓРїСЂР°РІР»СЏСЋС‰РёРµ РєРѕРјР°РЅРґС‹
 	void impulse(float dv);
 	void rotate_to(float angle);
 	void rotate_left();
 	void rotate_right();
 	void stop();
 
-	// установка громкости/скорости звука
+	// СѓСЃС‚Р°РЅРѕРІРєР° РіСЂРѕРјРєРѕСЃС‚Рё/СЃРєРѕСЂРѕСЃС‚Рё Р·РІСѓРєР°
 	void setup_sound(GC_Sound *pSound);
 
-	// сохранение/загрузка состояния
+	// СЃРѕС…СЂР°РЅРµРЅРёРµ/Р·Р°РіСЂСѓР·РєР° СЃРѕСЃС‚РѕСЏРЅРёСЏ
 	void Serialize(SaveFile &f);
 };
 

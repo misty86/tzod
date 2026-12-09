@@ -1,0 +1,8 @@
+root = true
+
+# The game sources are UTF-8 (CMakeLists.txt compiles their strings into cp1251).
+# res/tank.rc stays in cp1251: it declares #pragma code_page(1251).
+[src/tank/**.{cpp,h}]
+charset = utf-8
+end_of_line = crlf
+indent_style = tab

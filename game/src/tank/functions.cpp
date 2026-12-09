@@ -30,7 +30,7 @@ bool PauseGame(bool pause)
 
 //--------------------------------------------------
 
-// проверка на пересечение правильных прямоугольников
+// РїСЂРѕРІРµСЂРєР° РЅР° РїРµСЂРµСЃРµС‡РµРЅРёРµ РїСЂР°РІРёР»СЊРЅС‹С… РїСЂСЏРјРѕСѓРіРѕР»СЊРЅРёРєРѕРІ
 bool IsIntersect(LPFRECT lprtRect1, LPFRECT lprtRect2)
 {
 	float l, r, t, b;
@@ -86,13 +86,13 @@ void OffsetFRect(LPFRECT lpfrt, const vec2d &x)
 	lpfrt->bottom += x.y;
 }
 
-// генерация случайного числа от 0 до max
+// РіРµРЅРµСЂР°С†РёСЏ СЃР»СѓС‡Р°Р№РЅРѕРіРѕ С‡РёСЃР»Р° РѕС‚ 0 РґРѕ max
 float frand(float max)
 {
 	return (float) rand() / RAND_MAX * max;
 }
 
-// генерация случайно направленого вектора длиной len
+// РіРµРЅРµСЂР°С†РёСЏ СЃР»СѓС‡Р°Р№РЅРѕ РЅР°РїСЂР°РІР»РµРЅРѕРіРѕ РІРµРєС‚РѕСЂР° РґР»РёРЅРѕР№ len
 vec2d vrand(float len)
 {
 	return vec2d(frand(PI2)) * len;

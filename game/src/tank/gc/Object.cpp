@@ -435,13 +435,13 @@ int GC_Object::Release()
 
 void GC_Object::SetEvents(DWORD dwEvents)
 {
-	// удаление из TIMESTEP_FIXED
+	// СѓРґР°Р»РµРЅРёРµ РёР· TIMESTEP_FIXED
 	if( 0 == (GC_FLAG_OBJECT_EVENTS_TS_FIXED & dwEvents) &&
 		0 != (GC_FLAG_OBJECT_EVENTS_TS_FIXED & _flags) )
 	{
         g_level->ts_fixed.safe_erase(_itPosFixed);
 	}
-	// добавление в TIMESTEP_FIXED
+	// РґРѕР±Р°РІР»РµРЅРёРµ РІ TIMESTEP_FIXED
 	else if( 0 != (GC_FLAG_OBJECT_EVENTS_TS_FIXED & dwEvents) &&
 			 0 == (GC_FLAG_OBJECT_EVENTS_TS_FIXED & _flags) )
 	{
@@ -450,13 +450,13 @@ void GC_Object::SetEvents(DWORD dwEvents)
 		_itPosFixed = g_level->ts_fixed.begin();
 	}
 
-	// удаление из TIMESTEP_FLOATING
+	// СѓРґР°Р»РµРЅРёРµ РёР· TIMESTEP_FLOATING
 	if( 0 != (GC_FLAG_OBJECT_EVENTS_TS_FLOATING & _flags) &&
 		0 == (GC_FLAG_OBJECT_EVENTS_TS_FLOATING & dwEvents) )
 	{
 		g_level->ts_floating.safe_erase(_itPosFloating);
 	}
-	// добавление в TIMESTEP_FLOATING
+	// РґРѕР±Р°РІР»РµРЅРёРµ РІ TIMESTEP_FLOATING
 	else if( 0 == (GC_FLAG_OBJECT_EVENTS_TS_FLOATING & _flags) &&
 			 0 != (GC_FLAG_OBJECT_EVENTS_TS_FLOATING & dwEvents) )
 	{

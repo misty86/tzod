@@ -4,9 +4,9 @@
 
 //-------------------------------------------------------
 
-// Касание не считается за пересечение.
-// Прямоугольники должны быть правильными
-//     (т. е. left < right, top < bottom)
+// РљР°СЃР°РЅРёРµ РЅРµ СЃС‡РёС‚Р°РµС‚СЃСЏ Р·Р° РїРµСЂРµСЃРµС‡РµРЅРёРµ.
+// РџСЂСЏРјРѕСѓРіРѕР»СЊРЅРёРєРё РґРѕР»Р¶РЅС‹ Р±С‹С‚СЊ РїСЂР°РІРёР»СЊРЅС‹РјРё
+//     (С‚. Рµ. left < right, top < bottom)
 BOOL IsIntersect(const LPFRECT lprtRect1, const LPFRECT lprtRect2);
 bool PtInFRect(const FRECT &rect, const vec2d &pt);
 void RectToFRect(LPFRECT lpfrt, const LPRECT lprt);
@@ -14,9 +14,9 @@ void FRectToRect(LPRECT  lprt,  const LPFRECT lpfrt);
 void OffsetFRect(LPFRECT lpfrt, float x, float y);
 void OffsetFRect(LPFRECT lpfrt, const vec2d &x);
 
-// генерация случайного числа от 0 до max
+// РіРµРЅРµСЂР°С†РёСЏ СЃР»СѓС‡Р°Р№РЅРѕРіРѕ С‡РёСЃР»Р° РѕС‚ 0 РґРѕ max
 float frand(float max);
-// генерация случайно направленого вектора длиной len
+// РіРµРЅРµСЂР°С†РёСЏ СЃР»СѓС‡Р°Р№РЅРѕ РЅР°РїСЂР°РІР»РµРЅРѕРіРѕ РІРµРєС‚РѕСЂР° РґР»РёРЅРѕР№ len
 vec2d vrand(float len);
 
 DWORD CalcCRC32(const void *data, size_t size);

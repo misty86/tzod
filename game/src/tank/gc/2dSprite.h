@@ -85,7 +85,7 @@ public:
 
 
 private:
-	ObjectList::iterator _globalZPos; // позиция в списке onscreen или z_globals
+	ObjectList::iterator _globalZPos; // РїРѕР·РёС†РёСЏ РІ СЃРїРёСЃРєРµ onscreen РёР»Рё z_globals
 
 private:
 	void UpdateCurrentZ();

@@ -279,11 +279,11 @@ private:
 	//
 
 private:
-	DWORD           _flags;             // некоторые свойства определяются флагами
-	int             _refCount;          // число ссылок на объект. при создании = 1
+	DWORD           _flags;             // РЅРµРєРѕС‚РѕСЂС‹Рµ СЃРІРѕР№СЃС‚РІР° РѕРїСЂРµРґРµР»СЏСЋС‚СЃСЏ С„Р»Р°РіР°РјРё
+	int             _refCount;          // С‡РёСЃР»Рѕ СЃСЃС‹Р»РѕРє РЅР° РѕР±СЉРµРєС‚. РїСЂРё СЃРѕР·РґР°РЅРёРё = 1
 
-	ObjectList::iterator _itPosFixed;      // позиция в Level::ts_fixed
-	ObjectList::iterator _itPosFloating;   // позиция в Level::ts_floating
+	ObjectList::iterator _itPosFixed;      // РїРѕР·РёС†РёСЏ РІ Level::ts_fixed
+	ObjectList::iterator _itPosFloating;   // РїРѕР·РёС†РёСЏ РІ Level::ts_floating
 
 	Notify *_firstNotify;
 	int  _notifyProtectCount;

@@ -15,14 +15,14 @@
 Timer::Timer()
 {
 	_qpf_time_max_dt.QuadPart = MAXLONGLONG;
-	_stopCount = 1; // изначально таймер остановлен
+	_stopCount = 1; // РёР·РЅР°С‡Р°Р»СЊРЅРѕ С‚Р°Р№РјРµСЂ РѕСЃС‚Р°РЅРѕРІР»РµРЅ
 
 	LARGE_INTEGER  f;
 	QueryPerformanceFrequency(&f);
 	_qpf_frequency = (double) f.QuadPart;
 
-	// по непонятным причинам в windows xp не работает
-	// вызов QueryPerformanceCounter(&_qpf_time_last_dt)
+	// РїРѕ РЅРµРїРѕРЅСЏС‚РЅС‹Рј РїСЂРёС‡РёРЅР°Рј РІ windows xp РЅРµ СЂР°Р±РѕС‚Р°РµС‚
+	// РІС‹Р·РѕРІ QueryPerformanceCounter(&_qpf_time_last_dt)
 
 	QueryPerformanceCounter(&f);
 	_qpf_time_last_dt = f;
@@ -63,8 +63,8 @@ void Timer::Stop()
 {
 	if( !_stopCount )
 	{
-		// по непонятным причинам в windows xp не работает прямой
-		// вызов QueryPerformanceCounter(&_qpf_time_pause)
+		// РїРѕ РЅРµРїРѕРЅСЏС‚РЅС‹Рј РїСЂРёС‡РёРЅР°Рј РІ windows xp РЅРµ СЂР°Р±РѕС‚Р°РµС‚ РїСЂСЏРјРѕР№
+		// РІС‹Р·РѕРІ QueryPerformanceCounter(&_qpf_time_pause)
 
 		LARGE_INTEGER tmp;
 		QueryPerformanceCounter(&tmp);

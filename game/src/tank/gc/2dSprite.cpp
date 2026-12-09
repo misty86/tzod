@@ -24,7 +24,7 @@ TextureCache::TextureCache(const char *name)
 }
 
 /////////////////////////////////////////////////////////////
-//class GC_2dSprite - базовый класс для графических объектов
+//class GC_2dSprite - Р±Р°Р·РѕРІС‹Р№ РєР»Р°СЃСЃ РґР»СЏ РіСЂР°С„РёС‡РµСЃРєРёС… РѕР±СЉРµРєС‚РѕРІ
 
 IMPLEMENT_SELF_REGISTRATION(GC_2dSprite)
 {
@@ -92,7 +92,7 @@ void GC_2dSprite::SetTexture(const TextureCache &tc)
 	SetFrame(0);
 }
 
-// изменение текущего значения z-order
+// РёР·РјРµРЅРµРЅРёРµ С‚РµРєСѓС‰РµРіРѕ Р·РЅР°С‡РµРЅРёСЏ z-order
 void GC_2dSprite::SetZ_current(enumZOrder z)
 {
 	assert(0 <= z && Z_COUNT > z || Z_NONE == z);
@@ -164,7 +164,7 @@ enumZOrder GC_2dSprite::GetZ() const
 
 void GC_2dSprite::SetVisible(bool bShow)
 {
-	assert(!bShow || !IsKilled()); // нельзя показывать убитые объекты
+	assert(!bShow || !IsKilled()); // РЅРµР»СЊР·СЏ РїРѕРєР°Р·С‹РІР°С‚СЊ СѓР±РёС‚С‹Рµ РѕР±СЉРµРєС‚С‹
 	if( CheckFlags(GC_FLAG_2DSPRITE_VISIBLE) == bShow )
 	{
 		return;

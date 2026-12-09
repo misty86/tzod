@@ -9,12 +9,12 @@
 struct AIWEAPSETTINGS
 {
 	float fMaxAttackAngleCos;
-	float fProjectileSpeed;    // скорость снаряда
-	float fAttackRadius_min;   // минимальный радиус атаки
-	float fAttackRadius_max;   // максимальный радиус атаки
-	float fAttackRadius_crit;  // критический радиус атаки, когда можно убиться
-	float fDistanceMultipler;  // сложность пробивания стен
-	bool  bNeedOutstrip;       // FALSE, если мгновенное оружие (gauss, ...)
+	float fProjectileSpeed;    // СЃРєРѕСЂРѕСЃС‚СЊ СЃРЅР°СЂСЏРґР°
+	float fAttackRadius_min;   // РјРёРЅРёРјР°Р»СЊРЅС‹Р№ СЂР°РґРёСѓСЃ Р°С‚Р°РєРё
+	float fAttackRadius_max;   // РјР°РєСЃРёРјР°Р»СЊРЅС‹Р№ СЂР°РґРёСѓСЃ Р°С‚Р°РєРё
+	float fAttackRadius_crit;  // РєСЂРёС‚РёС‡РµСЃРєРёР№ СЂР°РґРёСѓСЃ Р°С‚Р°РєРё, РєРѕРіРґР° РјРѕР¶РЅРѕ СѓР±РёС‚СЊСЃСЏ
+	float fDistanceMultipler;  // СЃР»РѕР¶РЅРѕСЃС‚СЊ РїСЂРѕР±РёРІР°РЅРёСЏ СЃС‚РµРЅ
+	bool  bNeedOutstrip;       // FALSE, РµСЃР»Рё РјРіРЅРѕРІРµРЅРЅРѕРµ РѕСЂСѓР¶РёРµ (gauss, ...)
 };
 
 
@@ -228,8 +228,8 @@ protected:
 public:
 	float _fuel;
 	float _fuel_max;
-	float _fuel_rate;  // расход топлива в сек.
-	float _fuel_rep;   // восстановление топлива в сек.
+	float _fuel_rate;  // СЂР°СЃС…РѕРґ С‚РѕРїР»РёРІР° РІ СЃРµРє.
+	float _fuel_rep;   // РІРѕСЃСЃС‚Р°РЅРѕРІР»РµРЅРёРµ С‚РѕРїР»РёРІР° РІ СЃРµРє.
 	int _firingCounter;
 	bool _bReady;
 
@@ -305,8 +305,8 @@ class GC_Weap_Minigun : public GC_Weapon
 
 private:
 	SafePtr<GC_Sound> _sound;
-	float _timeRotate; // для эмуляции вращения стволов
-	float _timeFire;   // время непрерывнго огня
+	float _timeRotate; // РґР»СЏ СЌРјСѓР»СЏС†РёРё РІСЂР°С‰РµРЅРёСЏ СЃС‚РІРѕР»РѕРІ
+	float _timeFire;   // РІСЂРµРјСЏ РЅРµРїСЂРµСЂС‹РІРЅРіРѕ РѕРіРЅСЏ
 	float _timeShot;
 	bool _bFire;
 
@@ -337,7 +337,7 @@ class GC_Weap_Zippo : public GC_Weapon
 
 private:
 	SafePtr<GC_Sound> _sound;
-	float _timeFire;   // время непрерывнго огня
+	float _timeFire;   // РІСЂРµРјСЏ РЅРµРїСЂРµСЂС‹РІРЅРіРѕ РѕРіРЅСЏ
 	float _timeShot;
 	float _timeBurn;
 	bool _bFire;
