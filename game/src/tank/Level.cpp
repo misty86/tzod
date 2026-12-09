@@ -749,13 +749,14 @@ void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
 
 
 	//
-	// pointers to game objects
+	// pointers to game objects; effects (particles) are not saved: two thirds of the objects
+	// in a battle, and nothing refers to them
 	//
 
 	for( ObjectList::iterator it = GetList(LIST_objects).begin(); it != GetList(LIST_objects).end(); ++it )
 	{
 		GC_Object *object(*it);
-		if( !object->IsKilled() )
+		if( !object->IsKilled() && !object->IsEffect() )
 		{
 			ObjectType type = object->GetType();
 			stream->Write(&type, sizeof(type));
@@ -778,7 +779,7 @@ void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
 	for( ObjectList::iterator it = GetList(LIST_objects).begin(); it != GetList(LIST_objects).end(); ++it )
 	{
 		GC_Object *object = *it;
-		if( !object->IsKilled() )
+		if( !object->IsKilled() && !object->IsEffect() )
 		{
 			object->Serialize(f);
 		}

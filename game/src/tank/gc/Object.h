@@ -416,6 +416,9 @@ public:
 public:
 	virtual void Kill();
 
+	// only for the look (gc/Effects.h): nothing in the game refers to it, it is not saved
+	virtual bool IsEffect() const { return false; }
+
 	virtual void TimeStepFixed(float dt);
 	virtual void TimeStepFloat(float dt);
 	virtual void EditorAction();

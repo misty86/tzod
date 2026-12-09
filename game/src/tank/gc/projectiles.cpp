@@ -13,6 +13,7 @@
 #include "config/Config.h"
 
 #include "GameClasses.h"
+#include "Effects.h"
 #include "light.h"
 #include "sound.h"
 #include "particles.h"
@@ -274,7 +275,7 @@ GC_Rocket::GC_Rocket(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore,
 		}
 	}
 
-	PLAY(SND_RocketShoot, GetPos());
+	fx::Sound(SND_RocketShoot, GetPos());
 }
 
 GC_Rocket::GC_Rocket(FromFile)
@@ -309,11 +310,7 @@ bool GC_Rocket::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d 
 
 void GC_Rocket::SpawnTrailParticle(const vec2d &pos)
 {
-	static TextureCache fire1("particle_fire");
-	static TextureCache fire2("particle_fire2");
-
-	new GC_Particle(pos - GetDirection() * 8.0f,
-		GetDirection() * (_velocity * 0.3f), _target ? fire2:fire1, frand(0.1f) + 0.02f);
+	fx::RocketTrail(pos, GetDirection(), _velocity, !!_target);
 }
 
 void GC_Rocket::TimeStepFixed(float dt)
@@ -394,26 +391,7 @@ void GC_Bullet::Serialize(SaveFile &f)
 
 bool GC_Bullet::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
-	static TextureCache tex("particle_trace");
-
-	//
-	// spawn particles
-	//
-	float n = norm.Angle();
-	float a1 = n - 1.4f;
-	float a2 = n + 1.4f;
-	for( int i = 0; i < 7; ++i )
-	{
-		vec2d a(a1 + frand(a2 - a1));
-		new GC_Particle(hit, a * (frand(50.0f) + 50.0f), tex, frand(0.1f) + 0.03f, a);
-	}
-
-	GC_Light *pLight = new GC_Light(GC_Light::LIGHT_POINT);
-	pLight->MoveTo(hit);
-	pLight->SetRadius(50);
-	pLight->SetIntensity(0.5f);
-	pLight->SetTimeout(0.3f);
-
+	fx::BulletHit(hit, norm);
 	ApplyHitDamage(object, hit);
 	Kill();
 	return true;
@@ -421,8 +399,7 @@ bool GC_Bullet::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d 
 
 void GC_Bullet::SpawnTrailParticle(const vec2d &pos)
 {
-	static const TextureCache tex("particle_trace2");
-
+	// a tracer now and then; only the look, so the random numbers are not the game's
 	if( !(rand() & (_trailEnable ? 0x1f : 0x7F)) )
 	{
 		_trailEnable = !_trailEnable;
@@ -430,9 +407,7 @@ void GC_Bullet::SpawnTrailParticle(const vec2d &pos)
 	}
 
 	if( _trailEnable )
-	{
-		new GC_Particle(pos, vec2d(0,0), tex, frand(0.01f) + 0.09f, GetDirection());
-	}
+		fx::BulletTrail(pos, GetDirection());
 }
 
 /////////////////////////////////////////////////////////////
@@ -449,7 +424,7 @@ GC_TankBullet::GC_TankBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic 
 	SetHitDamage(DAMAGE_TANKBULLET);
 	SetHitImpulse(100);
 	_light->SetActive(advanced);
-	PLAY(SND_Shoot, GetPos());
+	fx::Sound(SND_Shoot, GetPos());
 }
 
 GC_TankBullet::GC_TankBullet(FromFile)
@@ -463,9 +438,6 @@ GC_TankBullet::~GC_TankBullet()
 
 bool GC_TankBullet::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
-	static TextureCache tex1("particle_trace");
-	static TextureCache tex2("explosion_s");
-
 	if( GetAdvanced() )
 	{
 		(new GC_Boom_Big( vec2d(__max(0, __min(g_level->_sx - 1, hit.x + norm.x)),
@@ -474,23 +446,7 @@ bool GC_TankBullet::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const ve
 	}
 	else
 	{
-		float a = norm.Angle();
-		float a1 = a - 1.4f;
-		float a2 = a + 1.4f;
-		for( int n = 0; n < 9; n++ )
-		{
-			vec2d a(a1 + frand(a2 - a1));
-			new GC_Particle(hit, a * (frand(100.0f) + 50.0f), tex1, frand(0.2f) + 0.05f, a);
-		}
-
-		GC_Light *pLight = new GC_Light(GC_Light::LIGHT_POINT);
-		pLight->MoveTo(hit);
-		pLight->SetRadius(80);
-		pLight->SetIntensity(1.5f);
-		pLight->SetTimeout(0.3f);
-
-		new GC_Particle(hit, vec2d(0,0), tex2, 0.3f, vrand(1));
-		PLAY(SND_BoomBullet, hit);
+		fx::CannonHit(hit, norm);
 	}
 
 	ApplyHitDamage(object, hit);
@@ -500,9 +456,7 @@ bool GC_TankBullet::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const ve
 
 void GC_TankBullet::SpawnTrailParticle(const vec2d &pos)
 {
-	static TextureCache tex1("particle_trace");
-	static TextureCache tex2("particle_trace2");
-	new GC_Particle(pos, vec2d(0,0), GetAdvanced() ? tex1:tex2, frand(0.05f) + 0.05f, GetDirection());
+	fx::CannonTrail(pos, GetDirection(), GetAdvanced());
 }
 
 /////////////////////////////////////////////////////////////
@@ -518,7 +472,7 @@ GC_PlazmaClod::GC_PlazmaClod(const vec2d &x, const vec2d &v, GC_RigidBodyStatic 
 	SetHitDamage(DAMAGE_PLAZMA);
 	SetTrailDensity(4.0f);
 
-	PLAY(SND_PlazmaFire, GetPos());
+	fx::Sound(SND_PlazmaFire, GetPos());
 }
 
 GC_PlazmaClod::GC_PlazmaClod(FromFile)
@@ -532,32 +486,12 @@ GC_PlazmaClod::~GC_PlazmaClod()
 
 bool GC_PlazmaClod::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
-	static TextureCache tex1("particle_green");
-	static TextureCache tex2("explosion_plazma");
-
 	if( GetAdvanced() && !object->IsKilled() )
 	{
 		new GC_HealthDaemon(object, GetOwner(), 15.0f, 2.0f);
 	}
 
-	float a = norm.Angle();
-	float a1 = a - 1.5f;
-	float a2 = a + 1.5f;
-	for( int n = 0; n < 15; n++ )
-	{
-		vec2d a(a1 + frand(a2 - a1));
-		new GC_Particle(hit, a * (frand(100.0f) + 50.0f), tex1, frand(0.2f) + 0.05f, a);
-	}
-
-	GC_Light *pLight = new GC_Light(GC_Light::LIGHT_POINT);
-	pLight->MoveTo(hit);
-	pLight->SetRadius(90);
-	pLight->SetIntensity(1.5f);
-	pLight->SetTimeout(0.4f);
-
-	new GC_Particle( hit, vec2d(0,0), tex2, 0.3f, vrand(1));
-	PLAY(SND_PlazmaHit, hit);
-
+	fx::PlazmaHit(hit, norm);
 	ApplyHitDamage(object, hit);
 	Kill();
 	return true;
@@ -565,8 +499,7 @@ bool GC_PlazmaClod::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const ve
 
 void GC_PlazmaClod::SpawnTrailParticle(const vec2d &pos)
 {
-	static TextureCache tex1("particle_green");
-	new GC_Particle(pos, vec2d(0,0), tex1, frand(0.15f) + 0.10f);
+	fx::PlazmaTrail(pos);
 }
 
 /////////////////////////////////////////////////////////////
@@ -580,7 +513,7 @@ GC_BfgCore::GC_BfgCore(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignor
   : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_bfg")
   , _time(0)
 {
-	PLAY(SND_BfgFire, GetPos());
+	fx::Sound(SND_BfgFire, GetPos());
 
 	SetTrailDensity(2.5f);
 	SetHitDamage(DAMAGE_BFGCORE);
@@ -644,29 +577,7 @@ void GC_BfgCore::Serialize(SaveFile &f)
 
 bool GC_BfgCore::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
-	static TextureCache tex1("particle_green");
-	static TextureCache tex2("explosion_g");
-
-	float a = norm.Angle();
-	float a1 = a - 1.4f;
-	float a2 = a + 1.4f;
-	for(int n = 0; n < 64; n++)
-	{
-		//ring
-		new GC_Particle(hit, vec2d(a1 + frand(a2 - a1)) * (frand(100.0f) + 50.0f),
-						tex1, frand(0.3f) + 0.15f);
-	}
-
-
-	GC_Light *pLight = new GC_Light(GC_Light::LIGHT_POINT);
-	pLight->MoveTo(hit);
-	pLight->SetRadius(WEAP_BFG_RADIUS * 3);
-	pLight->SetIntensity(1.5f);
-	pLight->SetTimeout(0.5f);
-
-	new GC_Particle( hit, vec2d(0,0), tex2, 0.3f );
-	PLAY(SND_BfgFlash, hit);
-
+	fx::BfgHit(hit, norm);
 	ApplyHitDamage(object, hit);
 	Kill();
 	return true;
@@ -674,9 +585,7 @@ bool GC_BfgCore::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d
 
 void GC_BfgCore::SpawnTrailParticle(const vec2d &pos)
 {
-	static TextureCache tex("particle_green");
-	vec2d dx = vrand(WEAP_BFG_RADIUS) * frand(1.0f);
-	new GC_Particle(pos + dx, vrand(7.0f), tex, 0.7f);
+	fx::BfgTrail(pos);
 }
 
 void GC_BfgCore::TimeStepFixed(float dt)
@@ -842,15 +751,7 @@ bool GC_FireSpark::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec
 
 void GC_FireSpark::SpawnTrailParticle(const vec2d &pos)
 {
-	static TextureCache tex("projectile_fire");
-	
-	if( g_conf.g_particles.Get() )
-	{
-		GC_Particle *p = new GC_ParticleScaled(pos + vrand(3), 
-			GetDirection() * (_velocity/3) + vrand(10.0f), tex, 0.1f + frand(0.3f), vrand(1), GetRadius());
-		p->SetFade(true);
-		p->SetAutoRotate(_rotation);
-	}
+	fx::FireTrail(pos, GetDirection(), _velocity, GetRadius(), _rotation);
 
 	// random walk
 	vec2d tmp = GetDirection() + vec2d(GetDirection().y, -GetDirection().x) * (g_level->net_frand(0.06f) - 0.03f);
@@ -974,41 +875,7 @@ GC_ACBullet::~GC_ACBullet()
 
 bool GC_ACBullet::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
-	static const TextureCache tex("particle_trace");
-
-	if( dynamic_cast<GC_Wall_Concrete *>(object) )
-	{
-		switch (rand() % 2)
-		{
-		case 0:
-			PLAY(SND_AC_Hit2, hit);
-			break;
-		case 1:
-			PLAY(SND_AC_Hit3, hit);
-			break;
-		}
-	}
-	else
-	{
-		PLAY(SND_AC_Hit1, hit);
-	}
-
-
-	float a = norm.Angle();
-	float a1 = a - 1.0f;
-	float a2 = a + 1.0f;
-	for(int i = 0; i < 12; i++)
-	{
-		vec2d dir(a1 + frand(a2 - a1));
-		new GC_Particle(hit, dir * frand(300.0f), tex, frand(0.05f) + 0.05f, dir);
-	}
-
-	GC_Light *pLight = new GC_Light(GC_Light::LIGHT_POINT);
-	pLight->MoveTo(hit + norm * 5.0f);
-	pLight->SetRadius(80);
-	pLight->SetIntensity(1.5f);
-	pLight->SetTimeout(0.1f);
-
+	fx::AutocannonHit(hit, norm, NULL != dynamic_cast<GC_Wall_Concrete *>(object));
 	ApplyHitDamage(object, hit);
 	Kill();
 	return true;
@@ -1016,8 +883,7 @@ bool GC_ACBullet::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2
 
 void GC_ACBullet::SpawnTrailParticle(const vec2d &pos)
 {
-	static const TextureCache tex("particle_trace2");
-	new GC_Particle(pos, vec2d(0,0), tex, frand(0.05f) + 0.05f, GetDirection());
+	fx::AutocannonTrail(pos, GetDirection());
 }
 
 /////////////////////////////////////////////////////////////
@@ -1034,7 +900,7 @@ GC_GaussRay::GC_GaussRay(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ign
 	SetHitImpulse(100);
 	SetTrailDensity(16.0f);
 
-	PLAY(SND_Bolt, GetPos());
+	fx::Sound(SND_Bolt, GetPos());
 
 	SAFE_KILL(_light);
 
@@ -1062,28 +928,13 @@ GC_GaussRay::~GC_GaussRay()
 
 void GC_GaussRay::SpawnTrailParticle(const vec2d &pos)
 {
-	static const TextureCache tex1("particle_gauss1");
-	static const TextureCache tex2("particle_gauss2");
-
-	const TextureCache *t = &tex1;
-
-	if( GetAdvanced() )
-	{
-		t = &tex2;
-//		(new GC_Particle(pos + vrand(4), GetDirection() * (_velocity * 0.01f), tex3, 0.3f, GetDirection()))->SetFade(true);
-	}
-
-	GC_Particle *p = new GC_Particle(pos, vec2d(0,0), *t, 0.2f, GetDirection());
-	p->SetZ(Z_GAUSS_RAY);
-	p->SetFade(true);
-
+	fx::GaussTrail(pos, GetDirection(), GetAdvanced());
 	_light->SetLength(_light->GetLength() + GetTrailDensity());
 }
 
 bool GC_GaussRay::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
-	static const TextureCache tex("particle_gausshit");
-	(new GC_Particle(hit, vec2d(0,0), tex, 0.5f, vec2d(norm.y, -norm.x)))->SetFade(true);
+	fx::GaussHit(hit, norm);
 
 	//ApplyHitDamage(object, hit);
 	if( GC_RigidBodyDynamic *dyn = dynamic_cast<GC_RigidBodyDynamic *>(object) )
@@ -1144,21 +995,12 @@ GC_Disk::~GC_Disk()
 
 bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
-	static const TextureCache tex1("particle_trace");
-	static const TextureCache tex2("explosion_e");
-
 	ApplyHitDamage(object, hit);
 
 	SetDirection(GetDirection() - norm * 2 * (GetDirection() * norm));
 	MoveTo(hit + norm, true);
 
-	for( int i = 0; i < 11; ++i )
-	{
-		vec2d v = (norm + vrand(frand(1.0f))) * 100.0f;
-		vec2d vnorm = v;
-		vnorm.Normalize();
-		new GC_Particle(hit, v, tex1, frand(0.2f) + 0.02f, vnorm);
-	}
+	fx::DiskSparks(hit, norm);
 
 	SetHitDamage(GetHitDamage() - DAMAGE_DISK_FADE);
 	SetHitImpulse(GetHitDamage() / DAMAGE_DISK_MAX * 20);
@@ -1180,20 +1022,12 @@ bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &n
 				GetAdvanced());
 		}
 
-		new GC_Particle(hit, vec2d(0,0), tex2, 0.2f, vrand(1));
-
-		GC_Light *pLight = new GC_Light(GC_Light::LIGHT_POINT);
-		pLight->MoveTo(hit);
-		pLight->SetRadius(100);
-		pLight->SetIntensity(1.5f);
-		pLight->SetTimeout(0.2f);
-
-		PLAY(SND_BoomBullet, hit);
+		fx::DiskBurst(hit);
 		Kill();
 		return true;
 	}
 
-	PLAY(SND_DiskHit, hit);
+	fx::Sound(SND_DiskHit, hit);
 	if( GetAdvanced() )
 	{
 		float a = norm.Angle();
@@ -1212,26 +1046,13 @@ bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &n
 		}
 	}
 
-	GC_Light *pLight = new GC_Light(GC_Light::LIGHT_POINT);
-	pLight->MoveTo(hit + norm * 5.0f);
-	pLight->SetRadius(70);
-	pLight->SetIntensity(1.5f);
-	pLight->SetTimeout(0.1f);
-
+	fx::DiskBounce(hit, norm);
 	return true;
 }
 
 void GC_Disk::SpawnTrailParticle(const vec2d &pos)
 {
-	static const TextureCache tex("particle_trace2");
-
-	vec2d dx = vrand(3.0f);
-	float time = frand(0.01f) + 0.03f;
-
-	vec2d v = (-dx - GetDirection() * (-dx * GetDirection())) / time;
-	vec2d dir(v - GetDirection() * (32.0f / time));
-	dir.Normalize();
-	new GC_Particle(pos + dx - GetDirection()*4.0f, v, tex, time, dir);
+	fx::DiskTrail(pos, GetDirection());
 }
 
 float GC_Disk::FilterDamage(float damage, GC_RigidBodyStatic *object)

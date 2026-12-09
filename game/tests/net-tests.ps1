@@ -169,10 +169,10 @@ function Test-Rejoin {
   New-Config stranger 'Stranger' 1 | Out-Null
   $h = Start-Host '--autoready 2'; Start-Sleep 2
   $c = Start-Game guest "--join 127.0.0.1:$Port --autoready 2 --autodrive"; Start-Sleep 12
-  Stop-All @($c); Start-Sleep 3
+  Stop-All @($c); Start-Sleep 6 # the host notices a killed client after the ENet timeout (3-5 s)
   Copy-Item "$work\guest.cfg" "$work\guest2.cfg"
   $c = Start-Game guest2 "--join 127.0.0.1:$Port --autodrive --record `"$work\guest2.tzrec`""; Start-Sleep 12
-  Stop-All @($c); Start-Sleep 3
+  Stop-All @($c); Start-Sleep 6 # the host notices a killed client after the ENet timeout (3-5 s)
   Copy-Item "$work\guest.cfg" "$work\guest3.cfg"
   $c = Start-Game guest3 "--join 127.0.0.1:$Port --autodrive"; Start-Sleep 10
   $s = Start-Game stranger "--join 127.0.0.1:$Port"; Start-Sleep 5

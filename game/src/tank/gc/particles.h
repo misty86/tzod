@@ -21,6 +21,7 @@ private:
 public:
 	GC_Brick_Fragment_01(const vec2d &x0, const vec2d &v0);
 	GC_Brick_Fragment_01(FromFile);
+	virtual bool IsEffect() const { return true; }
 
 	virtual void Serialize(SaveFile &f);
 
@@ -47,6 +48,7 @@ public:
 	GC_Particle(const vec2d &pos, const vec2d &v, const TextureCache &texture, 
 		float lifeTime, const vec2d &orient = vec2d(1,0));
 	GC_Particle(FromFile);
+	virtual bool IsEffect() const { return true; }
 
 	void SetFade(bool fade);
 	void SetAutoRotate(float speed);
