@@ -798,10 +798,10 @@ bool GC_PlayerAI::FindItem(/*out*/ AIITEMINFO &info, const AIWEAPSETTINGS *ws)
 void GC_PlayerAI::SelectFavoriteWeapon()
 {
 	int wcount = 0;
-	for( int i = 0; i < Level::GetTypeCount(); ++i )
+	for( int i = 0; i < ObjectTypes::GetTypeCount(); ++i )
 	{
-		ObjectType type = Level::GetTypeByIndex(i);
-		const char *name = Level::GetTypeName(type);
+		ObjectType type = ObjectTypes::GetTypeByIndex(i);
+		const char *name = ObjectTypes::GetTypeName(type);
 		if( name == strstr(name, "weap_") )
 		{
 			if( 0 == g_level->net_rand() % ++wcount )

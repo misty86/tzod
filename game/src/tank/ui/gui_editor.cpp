@@ -331,7 +331,7 @@ const string_t& ServiceListDataSource::GetItemText(int index, int sub) const
 	switch( sub )
 	{
 	case 0:
-		return g_lang->GetRoot()->GetStr(g_level->GetTypeInfo(s->GetType()).desc, "")->Get();
+		return g_lang->GetRoot()->GetStr(ObjectTypes::GetTypeInfo(s->GetType()).desc, "")->Get();
 	case 1:
 		name = s->GetName();
 		_nameCache = name ? name : "";
@@ -390,12 +390,12 @@ ServiceEditor::ServiceEditor(Window *parent, float x, float y, float w, float h)
 
 	_combo = DefaultComboBox::Create(this);
 	_combo->Move(_margins, _margins);
-	for( int i = 0; i < Level::GetTypeCount(); ++i )
+	for( int i = 0; i < ObjectTypes::GetTypeCount(); ++i )
 	{
-		if( Level::GetTypeInfoByIndex(i).service )
+		if( ObjectTypes::GetTypeInfoByIndex(i).service )
 		{
-			const char *desc0 = Level::GetTypeInfoByIndex(i).desc;
-			_combo->GetData()->AddItem(g_lang->GetRoot()->GetStr(desc0, "")->Get(), Level::GetTypeByIndex(i));
+			const char *desc0 = ObjectTypes::GetTypeInfoByIndex(i).desc;
+			_combo->GetData()->AddItem(g_lang->GetRoot()->GetStr(desc0, "")->Get(), ObjectTypes::GetTypeByIndex(i));
 		}
 	}
 	_combo->GetData()->Sort();
@@ -516,11 +516,11 @@ EditorLayout::EditorLayout(Window *parent)
 
 	_typeList = DefaultComboBox::Create(this);
 	_typeList->Resize(256);
-	for( int i = 0; i < Level::GetTypeCount(); ++i )
+	for( int i = 0; i < ObjectTypes::GetTypeCount(); ++i )
 	{
-		if( Level::GetTypeInfoByIndex(i).service ) continue;
-		const char *desc0 = Level::GetTypeInfoByIndex(i).desc;
-		_typeList->GetData()->AddItem(g_lang->GetRoot()->GetStr(desc0, "")->Get(), Level::GetTypeByIndex(i));
+		if( ObjectTypes::GetTypeInfoByIndex(i).service ) continue;
+		const char *desc0 = ObjectTypes::GetTypeInfoByIndex(i).desc;
+		_typeList->GetData()->AddItem(g_lang->GetRoot()->GetStr(desc0, "")->Get(), ObjectTypes::GetTypeByIndex(i));
 	}
 	_typeList->GetData()->Sort();
 	List *ls = _typeList->GetList();
@@ -644,8 +644,8 @@ bool EditorLayout::OnMouseDown(float x, float y, int button)
 		ObjectType type = static_cast<ObjectType>(
 			_typeList->GetData()->GetItemData(g_conf.ed_object.GetInt()) );
 
-		float align = Level::GetTypeInfo(type).align;
-		float offset = Level::GetTypeInfo(type).offset;
+		float align = ObjectTypes::GetTypeInfo(type).align;
+		float offset = ObjectTypes::GetTypeInfo(type).offset;
 
 		vec2d pt;
 		pt.x = __min(g_level->_sx - align, __max(align - offset, mouse.x));
@@ -656,7 +656,7 @@ bool EditorLayout::OnMouseDown(float x, float y, int button)
 		int layer = -1;
 		if( g_conf.ed_uselayers.Get() )
 		{
-			layer = Level::GetTypeInfo(_typeList->GetData()->GetItemData(_typeList->GetCurSel())).layer;
+			layer = ObjectTypes::GetTypeInfo(_typeList->GetData()->GetItemData(_typeList->GetCurSel())).layer;
 		}
 
 		if( GC_Object *object = g_level->PickEdObject(mouse, layer) )
@@ -785,7 +785,7 @@ void EditorLayout::OnChangeObjectType(int index)
 	g_conf.ed_object.SetInt(index);
 
 	std::ostringstream buf;
-	buf << g_lang.layer.Get() << Level::GetTypeInfo(_typeList->GetData()->GetItemData(index)).layer << ": ";
+	buf << g_lang.layer.Get() << ObjectTypes::GetTypeInfo(_typeList->GetData()->GetItemData(index)).layer << ": ";
 	_layerDisp->SetText(buf.str());
 }
 

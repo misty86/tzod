@@ -156,7 +156,7 @@ PropertySet::PropertySet(GC_Object *object)
 
 const char* PropertySet::GetTypeName() const
 {
-	return Level::GetTypeName(_object->GetType());
+	return ObjectTypes::GetTypeName(_object->GetType());
 }
 
 void PropertySet::LoadFromConfig()

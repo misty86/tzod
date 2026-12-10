@@ -495,7 +495,7 @@ void GC_Vehicle::OnPickup(GC_Pickup *pickup, bool attached)
 			lua_pushcfunction(L, luaT_ConvertVehicleClass); // function to call
 			lua_getglobal(L, "getvclass");
 			lua_pushstring(L, GetOwner() ? GetOwner()->GetClass().c_str() : "default");  // cls arg
-			lua_pushstring(L, g_level->GetTypeName(_weapon->GetType()));  // weap arg
+			lua_pushstring(L, ObjectTypes::GetTypeName(_weapon->GetType()));  // weap arg
 			if( lua_pcall(L, 2, 1, 0) )
 			{
 				// print error message
