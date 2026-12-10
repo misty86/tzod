@@ -8,6 +8,7 @@
 
 
 AppBase::AppBase()
+  : _inModalTick(false)
 {
 }
 
@@ -43,21 +44,7 @@ int AppBase::Run()
 				DispatchMessage(&msg);
 			}
 
-			// a bounded number of rounds so that a flood of network events cannot starve the frame
-			for( int round = 0; round < 64 && !_handles.empty(); ++round )
-			{
-				DWORD result = WaitForMultipleObjects(_handles.size(), &_handles[0], FALSE, 0);
-				if( result >= WAIT_OBJECT_0 + _handles.size() )
-				{
-					if( WAIT_FAILED == result )
-						TRACE("WaitForMultipleObjects failed: %u", GetLastError());
-					break; // timeout, failure or abandoned mutex
-				}
-
-				// process signaled object
-				INVOKE(_callbacks[result - WAIT_OBJECT_0]) ();
-			}
-
+			ProcessHandles();
 			if( DWORD timeout = GetIdleTimeout() )
 			{
 				// sleep until the next frame is due, waking up for window messages and network events
@@ -73,6 +60,34 @@ int AppBase::Run()
 	Post();
 	timeEndPeriod(1);
 	return -1;
+}
+
+void AppBase::ProcessHandles()
+{
+	// a bounded number of rounds so that a flood of network events cannot starve the frame
+	for( int round = 0; round < 64 && !_handles.empty(); ++round )
+	{
+		DWORD result = WaitForMultipleObjects(_handles.size(), &_handles[0], FALSE, 0);
+		if( result >= WAIT_OBJECT_0 + _handles.size() )
+		{
+			if( WAIT_FAILED == result )
+				TRACE("WaitForMultipleObjects failed: %u", GetLastError());
+			break; // timeout, failure or abandoned mutex
+		}
+		// process signaled object
+		INVOKE(_callbacks[result - WAIT_OBJECT_0]) ();
+	}
+}
+
+void AppBase::ModalTick()
+{
+	if( _inModalTick )
+		return; // something inside the frame ran a message loop of its own
+	_inModalTick = true;
+	ProcessHandles();
+	if( 0 == GetIdleTimeout() )
+		Idle();
+	_inModalTick = false;
 }
 
 void AppBase::RegisterHandle(HANDLE h, Delegate<void()> callback)

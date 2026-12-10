@@ -11,7 +11,7 @@
 # The instances use UDP port 1946 by default (1945 may be taken by a tunnel such as Porthole).
 param(
   [string]$Build = 'build-netdbg',
-  [string[]]$Tests = @('bad-network', 'freeze', 'rejoin', 'golden'),
+  [string[]]$Tests = @('bad-network', 'freeze', 'host-window', 'rejoin', 'golden'),
   [int]$Port = 1946,
   [switch]$KeepWork
 )
@@ -25,7 +25,7 @@ $flavour = if ($Build -match 'netdbg') { 'netdbg' } else { 'release' }
 $work = Join-Path $env:TEMP ("tzod-tests-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory $work | Out-Null
 
-Add-Type -Namespace TzodTests -Name Native -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);' -ErrorAction SilentlyContinue
+Add-Type -Namespace TzodTests -Name Native -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr wp, IntPtr lp);' -ErrorAction SilentlyContinue
 
 $script:results = @()
 function Pass($test, $what) { $script:results += [pscustomobject]@{ Test = $test; Result = 'PASS'; Detail = $what } }
@@ -99,6 +99,20 @@ function Get-LastFrame($name) {
   $last
 }
 
+# the longest pause between frames, from the netdbg log (a line every 30 frames)
+function Get-MaxGapMs($name) {
+  $max = 0; $prevFrame = -1; $prevT = 0
+  foreach ($l in (Get-Log $name)) {
+    if ($l -match '^frame (\d+) \(t=(\d+) ms\)') {
+      $f = [int]$Matches[1]; $tm = [uint32]$Matches[2]
+      if ($f -le $prevFrame) { continue }
+      if ($prevFrame -ge 0) { $max = [math]::Max($max, [int64]$tm - $prevT) }
+      $prevFrame = $f; $prevT = $tm
+    }
+  }
+  $max
+}
+
 # the time the client spent waiting for frames, from the 10 s summaries
 function Get-WaitMs($name) {
   $ms = 0
@@ -162,6 +176,36 @@ function Test-Freeze {
   Test-Replay $t "$work\good.tzrec"
 }
 
+# The host moves its window for 5 s (the Windows move loop holds the main loop): the game
+# must go on for everyone.
+function Test-HostWindow {
+  $t = 'host-window'
+  New-Config good 'Good' 1 | Out-Null
+  $h = Start-Host '--autoready 2'; Start-Sleep 2
+  $g = Start-Game good "--join 127.0.0.1:$Port --autoready 2 --autodrive --record `"$work\good.tzrec`""
+  Start-Sleep 12
+  $h.Refresh(); $wnd = $h.MainWindowHandle
+  # WM_SYSCOMMAND SC_MOVE starts moving the window with the keyboard; Esc ends it
+  [TzodTests.Native]::PostMessage($wnd, 0x0112, [IntPtr]0xF010, [IntPtr]0) | Out-Null
+  Start-Sleep 5
+  [TzodTests.Native]::PostMessage($wnd, 0x0100, [IntPtr]0x1B, [IntPtr]0x00010001) | Out-Null
+  Start-Sleep 8
+  Check $t (-not $h.HasExited) 'host is alive'
+  Stop-All @($h, $g)
+  Check $t ([bool](Get-Log host | Select-String 'window: modal loop')) 'the host entered the window move loop'
+  Check-Logs $t @('host', 'good')
+  Compare-Worlds $t 'host' 'good'
+  if ('netdbg' -eq $flavour) {
+    foreach ($n in 'host', 'good') {
+      $gap = Get-MaxGapMs $n
+      Check $t ($gap -lt 1000) "${n}: longest pause between frames $gap ms (30 frames take 500 ms)"
+    }
+    $hf = Get-LastFrame host; $gf = Get-LastFrame good
+    Check $t ($hf -ge 1000 -and [math]::Abs($hf - $gf) -le 60) "the game went on: frame $gf, host $hf"
+  }
+  Test-Replay $t "$work\good.tzrec"
+}
+
 # A player leaves and returns twice (resync); a stranger cannot join the running game.
 function Test-Rejoin {
   $t = 'rejoin'
@@ -220,6 +264,7 @@ foreach ($name in $Tests) {
   switch ($name) {
     'bad-network'   { Test-BadNetwork }
     'freeze'        { Test-Freeze }
+    'host-window'   { Test-HostWindow }
     'rejoin'        { Test-Rejoin }
     'golden'        { Test-Golden }
     'record-golden' { Test-RecordGolden }

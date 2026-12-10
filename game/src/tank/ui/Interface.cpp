@@ -8,6 +8,7 @@
 #include "functions.h"
 
 #include "level.h"
+#include "core/Application.h"
 
 #include "directx.h"
 
@@ -53,6 +54,8 @@ void OnMouse(UINT message, WPARAM wParam, LPARAM lParam)
 	}
 }
 
+static const UINT_PTR MODAL_LOOP_TIMER = 1;
+
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	switch( message )
@@ -81,6 +84,23 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		return DefWindowProc(hWnd, message, wParam, lParam); // restores the keyboard focus
 	} break;
+
+	// Windows runs its own message loop while the window is moved or resized and while the
+	// system menu is open (also after a press of Alt); the main loop stands still meanwhile, and
+	// on the host that stopped the network game for everyone. A timer keeps the game going.
+	case WM_ENTERSIZEMOVE:
+	case WM_ENTERMENULOOP:
+		TRACE("window: modal loop");
+		SetTimer(hWnd, MODAL_LOOP_TIMER, USER_TIMER_MINIMUM, NULL);
+		break;
+	case WM_EXITSIZEMOVE:
+	case WM_EXITMENULOOP:
+		KillTimer(hWnd, MODAL_LOOP_TIMER);
+		break;
+	case WM_TIMER:
+		if( MODAL_LOOP_TIMER == wParam && g_app )
+			g_app->ModalTick();
+		break;
 
 	case WM_ACTIVATEAPP:
 		if( g_render )
