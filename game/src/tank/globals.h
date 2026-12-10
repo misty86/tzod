@@ -104,6 +104,7 @@ struct CmdLineOptions
 	int botsAfter;          // --botsafter <n>     add the bots only once <n> humans are in the lobby
 	float delay;            // --delay <s>         apply --host/--join after <s> seconds of intro instead of at once
 	bool autoDrive;         // --autodrive         hold the W key down (test aid)
+	bool minimized;         // --minimized         start with the window minimized, not taking the focus (tests)
 	int fakeLag;            // --fakelag <ms>      delay outgoing control packets (test aid)
 	int fakeLoss;           // --fakeloss <percent> drop received UDP datagrams (test aid)
 	std::string record;     // --record <file>     write what the server sends to this client (see TankClient::StartReplay)

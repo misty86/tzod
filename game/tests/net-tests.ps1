@@ -43,8 +43,8 @@ r_askformode = false;
 r_fullscreen = false;
 r_width = 640;
 r_height = 480;
-s_volume = 0;
-s_musicvolume = 0;
+s_volume = -10000;
+s_musicvolume = -10000;
 sv_port = $Port;
 ui_showmsg = true;
 "@ | Set-Content $f -Encoding ascii
@@ -53,7 +53,7 @@ ui_showmsg = true;
 
 function Start-Game($name, $arguments) {
   Start-Process -FilePath $exe -WorkingDirectory $game -PassThru `
-    -ArgumentList "--config `"$work\$name.cfg`" --log `"$work\$name.log`" $arguments"
+    -ArgumentList "--config `"$work\$name.cfg`" --log `"$work\$name.log`" --minimized $arguments"
 }
 
 function Stop-All($procs) {

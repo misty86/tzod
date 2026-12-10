@@ -285,6 +285,7 @@ int APIENTRY WinMain( HINSTANCE, // hInstance
 	g_cmdline.botsAfter = 0;
 	g_cmdline.delay = 0;
 	g_cmdline.autoDrive = false;
+	g_cmdline.minimized = false;
 	g_cmdline.fakeLag = 0;
 	g_cmdline.fakeLoss = 0;
 	for( int i = 1; i < __argc; ++i )
@@ -308,6 +309,8 @@ int APIENTRY WinMain( HINSTANCE, // hInstance
 			g_cmdline.delay = (float) atof(__argv[++i]);
 		else if( 0 == strcmp(__argv[i], "--autodrive") )
 			g_cmdline.autoDrive = true;
+		else if( 0 == strcmp(__argv[i], "--minimized") )
+			g_cmdline.minimized = true;
 		else if( 0 == strcmp(__argv[i], "--fakelag") && hasValue )
 			g_cmdline.fakeLag = atoi(__argv[++i]);
 		else if( 0 == strcmp(__argv[i], "--fakeloss") && hasValue )
@@ -490,7 +493,7 @@ bool ZodApp::Pre()
 	//
 	// show main app window
 	//
-	ShowWindow(g_env.hMainWnd, SW_SHOW);
+	ShowWindow(g_env.hMainWnd, g_cmdline.minimized ? SW_SHOWMINNOACTIVE : SW_SHOW);
 	UpdateWindow(g_env.hMainWnd);
 
 
