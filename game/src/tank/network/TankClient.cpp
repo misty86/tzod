@@ -725,7 +725,7 @@ void TankClient::ClLeading(Peer *from, int task, const Variant &arg)
 {
 	_leading = arg.Value<float>();
 	if( _gameStarted && g_level )
-		g_level->OnReserveReport((int) _leading);
+		g_level->_scheduler.OnReserveReport((int) _leading);
 }
 
 size_t TankClient::GetFramesQueued() const
@@ -927,11 +927,7 @@ void TankClient::SetStartingInputDelay()
 	float frameMs = 1000.0f / g_conf.sv_fps.GetFloat();
 	int needed = (int) ceilf((float) _peer->GetRoundTripTime() / frameMs) + 1;
 	needed = __min(needed, g_conf.sv_fps.GetInt()); // the auto latency's own limit
-	if( needed > g_level->_netLatency )
-	{
-		TRACE("cl: input delay %d -> %d frames (round trip %u ms)", g_level->_netLatency, needed, _peer->GetRoundTripTime());
-		g_level->_netLatency = needed;
-	}
+	g_level->_scheduler.RaiseNetLatency(needed, _peer->GetRoundTripTime());
 }
 
 void TankClient::FlushDelayedControl()
@@ -982,7 +978,7 @@ bool TankClient::RecvControl(ControlPacketVector &result)
 	{
 		if( _statWaits )
 			TRACE("net: %u waits for frames in %u s, %u ms in total, longest %u ms; input delay %d frames, rtt %u ms",
-				_statWaits, (now - _statStart) / 1000, _statWaitMs, _statWaitMax, g_level->_netLatency, _peer ? _peer->GetRoundTripTime() : 0);
+				_statWaits, (now - _statStart) / 1000, _statWaitMs, _statWaitMax, g_level->_scheduler.GetNetLatency(), _peer ? _peer->GetRoundTripTime() : 0);
 		_statStart = now;
 		_statWaits = _statWaitMs = _statWaitMax = 0;
 	}

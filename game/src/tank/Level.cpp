@@ -44,13 +44,6 @@
 #include "gc/ai.h"
 //#endif
 
-static CounterBase counterSteps("Steps", "Steps");
-static CounterBase counterDrops("Drops", "Frame drops");
-static CounterBase counterTimeBuffer("TimeBuf", "Time buffer");
-static CounterBase counterDt("dt", "dt, ms");
-static CounterBase counterBytesPending("BytesPending", "bytes pending");
-static CounterBase counterCtrlSent("CtrlSent", "Ctrl packets sent");
-static CounterBase counterBytesSent("BytesSent", "Bytes sent");
 
 ////////////////////////////////////////////////////////////
 
@@ -266,19 +259,10 @@ EditorModeListenerHelper::~EditorModeListenerHelper()
 // в конструкторе нельзя создавать игровые объекты
 Level::Level()
   : _modeEditor(false)
-  , _steps(0)
   , _time(0)
-  , _timeBuffer(0)
   , _limitHit(false)
   , _frozen(false)
   , _safeMode(true)
-  , _ctrlSentCount(0)
-  , _netLatency(0)
-  , _autoLatencyGood(0)
-  , _autoLatencyCatchUp(0)
-  , _playoutWait(true)
-  , _autoLatencyHold(0)
-  , _autoLatencyNoLower(0)
   , _locationsX(0)
   , _locationsY(0)
   , _sx(0)
@@ -364,15 +348,8 @@ void Level::Clear()
 	_infoOnInit.clear();
 
 	// reset variables
-	_ctrlSentCount = 0;
-	_playoutWait = true;
+	_scheduler.Reset();
 	_time = 0;
-	_timeBuffer = 0;
-	_netLatency = __max(0, g_conf.cl_latency.GetInt());
-	_autoLatencyGood = 0;
-	_autoLatencyHold = 0;
-	_autoLatencyNoLower = 0;
-	_autoLatencyCatchUp = 0;
 	_limitHit = false;
 	_frozen = false;
 	_gameType = -1;
@@ -385,8 +362,6 @@ void Level::Clear()
 		_dump = NULL;
 	}
 #endif
-
-	_abstractClient.Reset();
 
 	// Lua userdata holds references to game objects until it is collected (see luaT_pushobject);
 	// the demo bots created by init.lua stayed alive as dead entries of LIST_players otherwise
@@ -516,9 +491,9 @@ void Level::SaveSnapshot(std::vector<char> &result)
 
 void Level::LoadSnapshot(const std::vector<char> &data, unsigned short localId)
 {
-	int netLatency = _netLatency; // a property of the connection, not of the world
+	int netLatency = _scheduler.GetNetLatency(); // a property of the connection, not of the world
 	Clear();
-	_netLatency = netLatency;
+	_scheduler.RestoreNetLatency(netLatency);
 
 	SafePtr<FS::MemoryStream> stream(new FS::MemoryStream(data));
 	Unserialize(SafePtr<FS::Stream>(stream), true, localId);
@@ -1179,11 +1154,7 @@ void Level::DrawBackground(size_t tex) const
 
 void Level::Step(const ControlPacketVector &ctrl, float dt)
 {
-	++_steps;
-
-	_time          += dt;
-	_ctrlSentCount -= 1;
-	_timeBuffer    -= dt;
+	_time += dt;
 
 	// checked once per frame: all peers must stop at the same frame
 	if( g_conf.sv_timelimit.GetInt() && g_conf.sv_timelimit.GetInt() * 60 <= _time )
@@ -1270,70 +1241,17 @@ void Level::Step(const ControlPacketVector &ctrl, float dt)
 #endif
 }
 
-// Adjusts the input delay (the number of control packets kept in flight) to the connection.
-// The server sends frames by its clock and repeats the previous packet of a player whose packet
-// is late, so a short delay costs only corrections of our own tank. Once a second the server
-// reports how many of our packets were ahead of its frames at the worst moment.
-void Level::AutoLatency(float dt)
+void Level::ReadLocalControls(std::vector<VehicleState> &ctrl, float dt)
 {
-	_autoLatencyHold -= dt;
-	_autoLatencyNoLower -= dt;
-	_autoLatencyCatchUp -= dt;
-	// after a stall of our own (a hang, a dragged window) we are far behind the server and our
-	// packets come late until we catch up; a longer delay would not have helped
-	if( g_client->GetFramesQueued() > (size_t) __max(6, g_conf.sv_fps.GetInt() / 5) ) // 200 ms behind
-		_autoLatencyCatchUp = 2.0f;
-}
-
-void Level::OnReserveReport(int reserve)
-{
-	if( !g_conf.cl_autolatency.Get() || !g_client || !g_client->_gameStarted || g_client->IsReplay() )
-		return;
-
-	int latency = _netLatency;
-	int maxLatency = __max(1, g_conf.sv_fps.GetInt()); // one second of input delay at most
-
-	if( g_client->GetFramesQueued() > (size_t) __max(6, g_conf.sv_fps.GetInt() / 5) ) // 200 ms behind
-		_autoLatencyCatchUp = 2.0f; // the report may come right after our own stall, before TimeStep sees it
-
-	if( reserve < 0 )
+	FOREACH( GetList(LIST_players), GC_Player, p )
 	{
-		_autoLatencyGood = 0;
-		if( _autoLatencyHold <= 0 && _autoLatencyCatchUp <= 0 && latency < maxLatency )
+		if( p->IsKilled() ) continue; // Step skips dead players too
+		if( GC_PlayerLocal *pl = dynamic_cast<GC_PlayerLocal *>(p) )
 		{
-			TRACE("cl: some of our packets came too late");
-			SetNetLatency(latency + 1);
-			_autoLatencyHold = 1.0f;     // the next report must already see the new delay
-			// lowering every few seconds and raising again made a late packet every 10-15 s;
-			// the shorter delay has just proved too short, keep the spare frame for a while
-			_autoLatencyNoLower = 30.0f;
+			VehicleState vs;
+			pl->ReadControllerStateAndStepPredicted(vs, dt);
+			ctrl.push_back(vs);
 		}
-	}
-	else if( reserve >= 2 )
-	{
-		// two spare packets all the time: one of them is enough
-		if( ++_autoLatencyGood >= 5 && _autoLatencyHold <= 0 && _autoLatencyNoLower <= 0 && latency > 0 )
-		{
-			SetNetLatency(latency - 1);
-			_autoLatencyHold = 5.0f;
-			_autoLatencyGood = 0;
-		}
-	}
-	else
-	{
-		_autoLatencyGood = 0;
-	}
-}
-
-void Level::SetNetLatency(int latency)
-{
-	TRACE("cl: input delay %d -> %d frames", _netLatency, latency);
-	_netLatency = latency; // not saved: the next game and the single player game start from cl_latency
-	if( g_gui )
-	{
-		char buf[128];
-		sprintf_s(buf, g_lang.net_msg_auto_latency.Get().c_str(), latency);
-		static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(buf);
 	}
 }
 
@@ -1357,127 +1275,8 @@ void Level::TimeStep(float dt)
 	assert(!GetEditorMode());
 
 
-	//
-	// apply dt filter
-	//
-
-	if( g_conf.cl_dtwindow.GetInt() > 1 )
-	{
-		_dt.push_back(dt);
-		while( (signed) _dt.size() > g_conf.cl_dtwindow.GetInt() )
-		{
-			_dt.pop_front();
-		}
-
-		dt = 0;
-		for( std::deque<float>::const_iterator it = _dt.begin(); it != _dt.end(); ++it )
-		{
-			dt += (*it);
-		}
-		dt /= (float) _dt.size();
-	}
-
-	float dt_fixed = g_client ? 1.0f / g_conf.sv_fps.GetFloat() : dt;
-
-	int ctrlSent = 0;
-	// a delay is only needed to hide the network round trip; a replay steps many frames per call
-	static const int REPLAY_STEPS = 100;
-	bool replay = g_client && g_client->IsReplay();
-	int latency = g_client ? (replay ? REPLAY_STEPS : _netLatency) : 0;
-	while( !_frozen && _ctrlSentCount <= latency )
-	{
-		//
-		// read controller state for local players
-		//
-		std::vector<VehicleState> ctrl;
-		FOREACH( GetList(LIST_players), GC_Player, p )
-		{
-			if( p->IsKilled() ) continue; // Step skips dead players too
-			if( GC_PlayerLocal *pl = dynamic_cast<GC_PlayerLocal *>(p) )
-			{
-				VehicleState vs;
-				pl->ReadControllerStateAndStepPredicted(vs, dt_fixed);
-				ctrl.push_back(vs);
-			}
-		}
-
-
-		//
-		// send ctrl
-		//
-		_abstractClient.Send(ctrl
-#ifdef NETWORK_DEBUG
-			, _checksum, _frame
-#endif
-		);
-		++_ctrlSentCount;
-		++ctrlSent;
-	}
-
-
-	_timeBuffer += dt * _abstractClient.GetBoost();//g_conf.cl_boost.GetFloat();
-	float bufmax = (g_conf.cl_latency.GetFloat()*0+1 + 1) / g_conf.sv_fps.GetFloat();
-	counterDrops.Push(_timeBuffer - bufmax);
-
-	if( _timeBuffer > bufmax )
-	{
-		_timeBuffer = bufmax;//0;
-	}
-
-	if( replay )
-	{
-		_timeBuffer = dt_fixed * REPLAY_STEPS;
-		_playoutWait = false;
-	}
-
-	counterTimeBuffer.Push(_timeBuffer);
-	counterDt.Push(dt);
-
-	NetworkStats stats = {0};
-	if( g_client ) g_client->GetStatistics(&stats);
-	counterBytesPending.Push((float) stats.bytesPending);
-
-	assert(_ctrlSentCount > 0);
-
-	// The server sends frames by its own clock. Stepping each one the moment it comes would
-	// follow every wobble of the network and of the host's main loop, so a client that ran out
-	// of frames waits until a couple are queued and then steps by its own clock again.
-	static const size_t PLAYOUT_FRAMES = 2;
-	if( g_client && _playoutWait )
-	{
-		if( g_client->GetFramesQueued() >= PLAYOUT_FRAMES )
-			_playoutWait = false;
-		else
-			_timeBuffer = __min(_timeBuffer, 0.0f); // no burst of steps afterwards
-	}
-
-	if( !(g_client && _playoutWait) && _timeBuffer + dt_fixed / 2 > 0 )
-	{
-		do
-		{
-			ControlPacketVector cpv;
-			if( _abstractClient.Recv(cpv) )
-			{
-				Step(cpv, dt_fixed);
-			}
-			else
-			{
-				if( g_client )
-				{
-					_playoutWait = true;
-					_timeBuffer = __min(_timeBuffer, 0.0f);
-				}
-				break;
-			}
-		} while( _timeBuffer > 0 && _ctrlSentCount > 0 && !_limitHit );
-	}
-
-	if( g_client )
-	{
-		g_client->GetStatistics(&stats);
-		AutoLatency(dt);
-	}
-
+	dt = _scheduler.FilterDt(dt);
+	_scheduler.Run(*this, dt);
 
 	if( !_frozen )
 	{
@@ -1490,29 +1289,6 @@ void Level::TimeStep(float dt)
 			++it;
 		}
 		_safeMode = true;
-	}
-
-
-
-#if 0
-#ifdef _DEBUG
-	// check for dead objects
-	OBJECT_LIST::safe_iterator it = GetList(LIST_objects).safe_begin();
-	while( GetList(LIST_objects).end() != it )
-	{
-		assert(!(*it)->IsKilled());
-		++it;
-	}
-#endif
-#endif
-
-	counterSteps.Push((float) _steps);
-	counterCtrlSent.Push((float) ctrlSent/*g_conf.cl_latency.GetFloat()*/);
-	_steps = 0;
-
-	if( g_client )
-	{
-		counterBytesSent.Push((float) g_client->_peer->GetSentRecent());
 	}
 }
 
@@ -1824,65 +1600,6 @@ void Level::OnChangeNightMode()
 		pLight->Update();
 	}
 }
-
-///////////////////////////////////////////////////////////////////////////////
-
-void Level::AbstractClient::Send(std::vector<VehicleState> &ctrl
-#ifdef NETWORK_DEBUG
-		  , DWORD cs, int frame
-#endif
-		  )
-{
-	if( g_client )
-	{
-		assert(1 == ctrl.size());
-		ControlPacket cp;
-		cp.fromvs(ctrl[0]);
-#ifdef NETWORK_DEBUG
-		cp.checksum = cs;
-		cp.frame = frame;
-#endif
-		g_client->SendControl(cp);
-	}
-	else
-	{
-		_cpv.push_back(ControlPacketVector());
-		_cpv.back().resize(ctrl.size());
-		for( size_t i = 0; i < ctrl.size(); ++i )
-		{
-			_cpv.back()[i].fromvs(ctrl[i]);
-		}
-	}
-}
-
-bool Level::AbstractClient::Recv(ControlPacketVector &result)
-{
-	if( g_client )
-	{
-		return g_client->RecvControl(result);
-	}
-	if( !_cpv.empty() )
-	{
-		result.swap(_cpv.front());
-		_cpv.pop_front();
-		return true;
-	}
-	return false;
-}
-
-float Level::AbstractClient::GetBoost() const
-{
-	// The server does not wait for anybody, so a client that fell behind (a stall, a slower
-	// clock) catches up by stepping faster until about three frames are left in the queue.
-	if( g_client )
-	{
-		size_t queued = g_client->GetFramesQueued();
-		if( queued > 3 )
-			return __min(4.0f, 1.0f + (float) (queued - 3) * 0.1f);
-	}
-	return g_conf.cl_boost.GetFloat();
-}
-
 
 ///////////////////////////////////////////////////////////////////////////////
 // end of file

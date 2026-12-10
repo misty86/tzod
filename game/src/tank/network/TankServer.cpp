@@ -342,7 +342,7 @@ void TankServer::SendFrame()
 	}
 
 	// Once a second every peer learns its smallest reserve: the clients set their input
-	// delay by it (Level::OnReserveReport). -1 means that some of its packets came too late.
+	// delay by it (StepScheduler::OnReserveReport). -1 means that some of its packets came too late.
 	unsigned int reportEvery = (unsigned int) __max(1, g_conf.sv_fps.GetInt());
 	if( 0 == _framesSent % reportEvery )
 	{

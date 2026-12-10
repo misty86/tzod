@@ -90,7 +90,7 @@ void FpsCounter::OnTimeStep(float dt)
 			NetworkStats ns;
 			g_client->GetStatistics(&ns);
 			sprintf_s(s1, "\nsent:%uk; recv:%uk pending:%u timebuf:%f", 
-				ns.bytesSent>>10, ns.bytesRecv>>10, ns.bytesPending, g_level->_timeBuffer);
+				ns.bytesSent>>10, ns.bytesRecv>>10, ns.bytesPending, g_level->_scheduler.GetTimeBuffer());
 			strncat_s(s, _countof(s), s1, _TRUNCATE);
 
 

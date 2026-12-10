@@ -11,6 +11,7 @@
 #include "video/RenderBase.h"
 
 #include "DefaultCamera.h"
+#include "StepScheduler.h"
 
 
 #pragma region path finding stuff
@@ -250,28 +251,18 @@ public:
 
 /////////////////////////////////////
 public:
-	std::deque<float> _dt;
-
-	int _steps;
 	float _time;
-	float _timeBuffer;
 
+	// one frame of the world with every player's input; StepScheduler decides when
 	void Step(const ControlPacketVector &ctrl, float dt);
+	// the local players' input for the next frame; their predicted tanks step by it
+	void ReadLocalControls(std::vector<VehicleState> &ctrl, float dt);
+
+	// the network rhythm: not part of the world, not saved, survives a snapshot
+	StepScheduler _scheduler;
 
 	Field _field;
 
-	int  _ctrlSentCount;
-	bool _playoutWait; // network: ran out of frames; steps again once PLAYOUT_FRAMES have come
-
-	// automatic cl_latency, driven by the server's reserve reports (CL_POST_LEADING)
-	int   _netLatency; // control packets kept in flight; cl_latency is only the starting value
-	int   _autoLatencyGood;    // reports in a row with a spare packet
-	float _autoLatencyHold;    // cooldown after a change, s
-	float _autoLatencyNoLower; // after a raise: the delay just left was too short, do not return to it soon
-	float _autoLatencyCatchUp; // we were far behind the server recently (a stall), s
-	void AutoLatency(float dt);
-	void SetNetLatency(int latency);
-	void OnReserveReport(int reserve);
 	bool  _safeMode;
 
 /////////////////////////////////////////////////////
@@ -344,20 +335,6 @@ public:
 	void RenderInternal(const FRECT &world, const std::vector<vec2d> *viewers) const;
 	bool IsVisibleFrom(const std::vector<vec2d> &viewers, const vec2d &target) const;
 
-
-	class AbstractClient
-	{
-		std::deque<ControlPacketVector> _cpv;
-	public:
-		void Reset() {_cpv.clear();}
-		bool Recv(ControlPacketVector &result);
-		void Send(std::vector<VehicleState> &ctrl
-#ifdef NETWORK_DEBUG
-		          , DWORD cs, int frame
-#endif
-		         );
-		float GetBoost() const;
-	} _abstractClient;
 
 
 
