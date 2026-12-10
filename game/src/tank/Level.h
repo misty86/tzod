@@ -192,7 +192,7 @@ private:
 public:
 
 	void Export(const SafePtr<FS::Stream> &file);
-	void Import(const SafePtr<FS::Stream> &file, bool execInitScript);
+	void Import(const SafePtr<FS::Stream> &file, const unsigned long *matchSeed);
 
 	void PauseSound(bool pause);
 	void Freeze(bool freeze) { _frozen = freeze; }

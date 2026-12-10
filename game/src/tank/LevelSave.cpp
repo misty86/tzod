@@ -437,7 +437,7 @@ void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
 	lua_setfield(g_env.L, LUA_REGISTRYINDEX, "restore_ptr");
 }
 
-void Level::Import(const SafePtr<FS::Stream> &s, bool execInitScript)
+void Level::Import(const SafePtr<FS::Stream> &s, const unsigned long *matchSeed)
 {
 	assert(IsEmpty());
 	assert(IsSafeMode());
@@ -475,7 +475,7 @@ void Level::Import(const SafePtr<FS::Stream> &s, bool execInitScript)
 	}
 	GC_Camera::UpdateLayout();
 
-	if( execInitScript && !script_exec(g_env.L, _infoOnInit.c_str()) )
+	if( matchSeed && !script_exec(g_env.L, _infoOnInit.c_str(), matchSeed) )
 	{
 		Clear();
 		throw std::runtime_error("init script error");

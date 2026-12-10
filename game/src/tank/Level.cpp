@@ -209,7 +209,7 @@ bool Level::init_import_and_edit(const char *mapName)
 
 	try
 	{
-		Import(g_fs->Open(mapName)->QueryStream(), false);
+		Import(g_fs->Open(mapName)->QueryStream(), nullptr);
 	}
 	catch( const std::exception &e )
 	{
@@ -231,7 +231,7 @@ void Level::init_newdm(const SafePtr<FS::Stream> &s, unsigned long seed)
 	_seed       = seed;
 
 	SetEditorMode(false);
-	Import(s, true);
+	Import(s, &seed);
 }
 
 Level::~Level()

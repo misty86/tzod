@@ -1267,7 +1267,7 @@ void script_close(lua_State *L)
 	lua_close(L);
 }
 
-bool script_exec(lua_State *L, const char *string)
+bool script_exec(lua_State *L, const char *string, const unsigned long *mapSeed)
 {
 	assert(L);
 
@@ -1278,7 +1278,8 @@ bool script_exec(lua_State *L, const char *string)
 		return false;
 	}
 
-	if( lua_pcall(L, 0, 0, 0) )
+	if( mapSeed ) lua_pushnumber(L, *mapSeed);
+	if( lua_pcall(L, mapSeed ? 1 : 0, 0, 0) )
 	{
 		GetConsole().WriteLine(1, lua_tostring(L, -1));
 		lua_pop(L, 1); // pop the error message from the stack
