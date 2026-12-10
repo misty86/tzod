@@ -13,6 +13,7 @@ param(
   [string]$Build = 'build-netdbg',
   [string[]]$Tests = @('bad-network', 'freeze', 'host-window', 'rejoin', 'golden'),
   [int]$Port = 1946,
+  [string]$Map = 'dm1', # the map of the network games (golden replays are recorded on dm1)
   [switch]$KeepWork
 )
 
@@ -131,7 +132,7 @@ function Test-Replay($test, $rec) {
 
 function Start-Host($extra) {
   New-Config host 'Host' 0 | Out-Null
-  Start-Game host "--host dm1 --bots 2 --autodrive --record `"$work\host.tzrec`" $extra"
+  Start-Game host "--host `"$Map`" --bots 2 --autodrive --record `"$work\host.tzrec`" $extra"
 }
 
 # --- tests -------------------------------------------------------------------------------------
