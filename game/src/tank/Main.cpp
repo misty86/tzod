@@ -5,6 +5,7 @@
 #include "script.h"
 #include "macros.h"
 #include "Level.h"
+#include "WorldView.h"
 #include "directx.h"
 #include "InputManager.h"
 
@@ -179,7 +180,7 @@ static void RenderFrame(bool thumbnail)
 	}
 	else
 	{
-		g_level->Render();
+		g_worldView->Render(*g_level);
 	}
 
 	DrawAimCursor();
@@ -563,6 +564,7 @@ bool ZodApp::Pre()
 
 	// init world
 	g_level = new Level();
+	g_worldView = new WorldView();
 
 
 	//
@@ -663,6 +665,7 @@ void ZodApp::Post()
 	}
 
 	// destroy level
+	SAFE_DELETE(g_worldView);
 	SAFE_DELETE(g_level);
 
 	if( g_texman ) g_texman->UnloadAllTextures();

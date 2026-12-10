@@ -37,6 +37,12 @@ public:
 		return _data[_cx*y + x];
 	}
 
+	inline const T& element(size_t x, size_t y) const
+	{
+		assert(x < _cx && y < _cy);
+		return _data[_cx*y + x];
+	}
+
 	///////////////////////////////////////////////////////////////////////////
 
 	void OverlapRect(PtrList<T> &receive, const FRECT &rect)

@@ -41,6 +41,13 @@ protected:
 	~EditorModeListenerHelper();
 };
 
+// The game world: its objects, the lists and grids that find them, one step of the game (Step),
+// tracing and the deterministic random numbers. Around it, in their own files:
+//   StepScheduler - when the world steps (input delay, network rhythm)
+//   WorldView     - how the world is drawn
+//   ObjectTypes   - the types of objects a map can hold
+//   Field         - the cells for path finding
+//   LevelSave.cpp - saved games, network snapshots, map files
 class Level
 {
 	friend class GC_Object;
@@ -99,10 +106,6 @@ public:
 
 	ObjectListener *_serviceListener;
 	DefaultCamera _defaultCamera;
-
-	size_t _texBack;
-	size_t _texGrid;
-	void DrawBackground(size_t tex) const;
 
 /////////////////////////////////////
 //settings
@@ -167,7 +170,9 @@ public:
 public:
 	bool IsEmpty() const;
 
-	bool RestoreObject(ObjectType otType, HANDLE file);
+	//
+	// saving and loading (LevelSave.cpp)
+	//
 
 	void Unserialize(const char *fileName);
 	void Serialize(const char *fileName);
@@ -194,7 +199,6 @@ public:
 
 	void RunCmdQueue(float dt);
 	void TimeStep(float dt);
-	void Render() const;
 	bool IsSafeMode() const { return _safeMode; }
 	bool IsGamePaused() const;
 	GC_Object* FindObject(const string_t &name) const;
@@ -208,14 +212,6 @@ public:
                        const vec2d &tx,    // target position
                        const vec2d &tv,    // target velocity
                        vec2d &out_fake );  // out: fake target position
-
-
-	// viewers: positions of the players looking at the picture (night mode line of sight), or NULL
-	void RenderInternal(const FRECT &world, const std::vector<vec2d> *viewers) const;
-	bool IsVisibleFrom(const std::vector<vec2d> &viewers, const vec2d &target) const;
-
-
-
 
 
 	//

@@ -22,6 +22,7 @@
 #include "network/TankClient.h"
 
 #include "Level.h"
+#include "WorldView.h"
 #include "script.h"
 
 namespace UI
@@ -182,7 +183,7 @@ Desktop::~Desktop()
 
 void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 {
-	g_level->Render();
+	g_worldView->Render(*g_level);
 	g_render->SetMode(RM_INTERFACE);
 
 	Window::DrawChildren(dc, sx, sy);
