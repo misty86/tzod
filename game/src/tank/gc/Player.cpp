@@ -589,6 +589,7 @@ void GC_PlayerLocal::SetProfile(const string_t &name)
 		_keyLeft        = GetKeyCode(t.key_left.Get());
 		_keyRight       = GetKeyCode(t.key_right.Get());
 		_keyFire        = GetKeyCode(t.key_fire.Get());
+		_keySelfDestruct = GetKeyCode(t.key_self_destruct.Get());
 		_keyLight       = GetKeyCode(t.key_light.Get());
 		_keyTowerLeft   = GetKeyCode(t.key_tower_left.Get());
 		_keyTowerRight  = GetKeyCode(t.key_tower_right.Get());
@@ -609,6 +610,7 @@ void GC_PlayerLocal::SetProfile(const string_t &name)
 		_keyLeft        = 0;
 		_keyRight       = 0;
 		_keyFire        = 0;
+		_keySelfDestruct = 0;
 		_keyLight       = 0;
 		_keyTowerLeft   = 0;
 		_keyTowerRight  = 0;
@@ -625,6 +627,11 @@ void GC_PlayerLocal::SetProfile(const string_t &name)
 void GC_PlayerLocal::ReadControllerStateAndStepPredicted(VehicleState &vs, float dt)
 {
 	ZeroMemory(&vs, sizeof(VehicleState));
+	const bool selfDestructPressed = g_env.envInputs.IsKeyPressed(_keySelfDestruct);
+	vs._bState_SelfDestruct = GetVehicle() && selfDestructPressed && !_lastSelfDestructKeyState &&
+		g_conf.g_allow_self_destruct.Get() && g_gui &&
+		static_cast<UI::Desktop*>(g_gui->GetDesktop())->IsGameInFocus();
+	_lastSelfDestructKeyState = selfDestructPressed;
 	if( GetVehicle() )
 	{
 		//

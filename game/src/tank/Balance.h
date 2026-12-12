@@ -1,7 +1,7 @@
 // Balance.h
 // Gameplay numbers that can be tuned while the game runs: the F9 window, the file balance.cfg,
 // and in a network game the host's values, which every peer applies at the same frame.
-// The defaults are the numbers of the original 1.51.3. The descriptions are shown in the window.
+// The defaults are based on 1.51.3. The descriptions are shown in the window.
 // The source is UTF-8; the compiler stores the texts in cp1251, as the game's font needs.
 
 #pragma once
@@ -78,10 +78,10 @@
 	X(gauss_reload,          1.3f,   "Гаусс: перезарядка, с") \
 	X(ram_health,            3.5f,   "Таран: HP стандартного танка с ним, x base_health") \
 	X(ram_damage,               2,   "Таран: урон пламени двигателя в секунду, x base_damage") \
-	X(ram_percussion,           8,   "Таран: сила удара (с усилителем вдвое)") \
+	X(ram_percussion,          30,   "Таран: сила удара (с усилителем вдвое)") \
 	X(ram_mass_factor,          2,   "Таран: множитель массы танка") \
 	X(ram_power_factor,         2,   "Таран: множитель тяги танка") \
-	X(ram_percussion_factor,    5,   "Таран: множитель силы удара класса") \
+	X(ram_percussion_factor,   30,   "Таран: множитель силы удара класса") \
 	X(ram_fragility_factor,  0.5f,   "Таран: множитель урона себе от столкновений") \
 	X(ram_fuel_use,          0.2f,   "Таран: расход топлива за секунду работы (полный бак = 1)") \
 	X(ram_fuel_regen,        0.1f,   "Таран: восстановление топлива за секунду") \
@@ -140,7 +140,7 @@ struct BalanceVar
 
 const BalanceVar* GetBalanceVars(size_t *count);
 const BalanceVar* FindBalanceVar(const std::string &name);
-float GetBalanceDefault(const float *var); // the 1.51.3 number of a bal:: variable
+float GetBalanceDefault(const float *var); // the default of a bal:: variable
 
 // sets a value locally and updates the Lua table 'balance'; false if there is no such parameter
 bool SetBalance(const std::string &name, float value);

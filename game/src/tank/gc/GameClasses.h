@@ -11,6 +11,7 @@
 /////////////////////////////////////////////////////////////
 
 class GC_Player;
+class GC_RigidBodyStatic;
 
 class GC_Explosion : public GC_2dSprite
 {
@@ -57,6 +58,7 @@ protected:
 
 	SafePtr<GC_Player>  _owner;
 	SafePtr<GC_Light>   _light;
+	SafePtr<GC_RigidBodyStatic> _damageExclusion;
 
 	float CheckDamage(FIELD_TYPE &field, float dst_x, float dst_y, float max_distance);
 
@@ -66,7 +68,7 @@ public:
 	float _time_boom;
 
 public:
-	GC_Explosion(GC_Player *owner);
+	GC_Explosion(GC_Player *owner, GC_RigidBodyStatic *damageExclusion = nullptr);
 	GC_Explosion(FromFile);
 	virtual void RestoreEffects();
 	void InitLight(); // after _radius is set
@@ -101,7 +103,7 @@ class GC_Boom_Big :  public GC_Explosion
 {
 	DECLARE_SELF_REGISTRATION(GC_Boom_Big);
 public:
-	GC_Boom_Big(const vec2d &pos, GC_Player *owner);
+	GC_Boom_Big(const vec2d &pos, GC_Player *owner, GC_RigidBodyStatic *damageExclusion = nullptr);
 	GC_Boom_Big(FromFile);
 };
 

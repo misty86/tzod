@@ -16,6 +16,7 @@ class SettingsDlg : public Dialog
 	DefaultListBox *_profiles;
 	Button    *_editProfile;
 	Button    *_deleteProfile;
+	Text      *_selfDestructBinding;
 
 	CheckBox  *_particles;
 	CheckBox  *_showFps;
@@ -23,6 +24,7 @@ class SettingsDlg : public Dialog
 	CheckBox  *_showDamage;
 	CheckBox  *_showNames;
 	CheckBox  *_askDisplaySettings;
+	CheckBox  *_allowSelfDestruct;
 
 	ScrollBarHorizontal *_volumeSfx;
 	int _initialVolumeSfx;
@@ -62,6 +64,7 @@ class ControlProfileDlg : public Dialog
 	CheckBox     *_moveToMouseChkBox;
 	CheckBox     *_arcadeStyleChkBox;
 	string_t      _nameOrig;
+	string_t      _previousBinding;
 	ConfControllerProfile _profile;
 
 	float _time;

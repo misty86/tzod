@@ -21,6 +21,10 @@
 
 #include "network/TankClient.h"
 
+#include "gc/Camera.h"
+#include "gc/Player.h"
+#include "gc/Vehicle.h"
+#include "macros.h"
 #include "Level.h"
 #include "WorldView.h"
 #include "script.h"
@@ -185,6 +189,24 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 {
 	g_worldView->Render(*g_level);
 	g_render->SetMode(RM_INTERFACE);
+
+	const auto &cameras = g_level->GetList(LIST_cameras);
+	const bool shared = g_render->GetWidth() >= int(g_level->_sx) && g_render->GetHeight() >= int(g_level->_sy);
+	int index = 0;
+	FOREACH( cameras, GC_Camera, camera )
+	{
+		const int slot = index++;
+		GC_Player *player = GetRawPtr(camera->GetPlayer());
+		if( !player || !player->GetVehicle() ) continue;
+		const int seconds = player->GetVehicle()->GetSelfDestructSecondsLeft();
+		if( seconds <= 0 ) continue;
+
+		RECT screen;
+		camera->GetScreen(screen);
+		const float center = shared ? (slot + 0.5f) / cameras.size() : 0.5f;
+		dc->DrawBitmapText(screen.left + center * (screen.right - screen.left), screen.top + 42.0f,
+			g_texman->FindSprite("font_digits_red"), 0xffffffff, std::to_string(seconds), alignTextCT);
+	}
 
 	Window::DrawChildren(dc, sx, sy);
 }

@@ -11,6 +11,7 @@
 #define GC_FLAG_RBDYMAMIC_PARITY    (GC_FLAG_RBSTATIC_ << 1)
 #define GC_FLAG_RBDYMAMIC_          (GC_FLAG_RBSTATIC_ << 2)
 
+class GC_Vehicle;
 
 class GC_RigidBodyDynamic : public GC_RigidBodyStatic
 {
@@ -22,6 +23,10 @@ class GC_RigidBodyDynamic : public GC_RigidBodyStatic
 		vec2d o,n,t; // origin, normal, tangent
 		float total_np, total_tp;
 		float depth;
+		GC_Vehicle *firstRam = nullptr;
+		GC_Vehicle *secondRam = nullptr;
+		bool protectFirstRam = false;
+		bool protectSecondRam = false;
 //		bool  inactive;
 	};
 

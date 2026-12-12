@@ -29,7 +29,7 @@ namespace UI
 ///////////////////////////////////////////////////////////////////////////////
 
 SettingsDlg::SettingsDlg(Window *parent)
-  : Dialog(parent, 512, 296)
+  : Dialog(parent, 512, 344)
 {
 	PauseGame(true);
 
@@ -48,7 +48,6 @@ SettingsDlg::SettingsDlg(Window *parent)
 	_profiles->Move(24, 64);
 	_profiles->Resize(128, 104);
 	UpdateProfilesList(); // fill the list before binding OnChangeSel
-	_profiles->eventChangeCurSel.bind(&SettingsDlg::OnSelectProfile, this);
 
 	Button::Create(this, g_lang.settings_profile_new.Get(), 40, 184)->eventClick.bind(&SettingsDlg::OnAddProfile, this);
 	_editProfile = Button::Create(this, g_lang.settings_profile_edit.Get(), 40, 216);
@@ -106,15 +105,20 @@ SettingsDlg::SettingsDlg(Window *parent)
 	_volumeMusic->eventScroll.bind(&SettingsDlg::OnVolumeMusic, this);
 	_initialVolumeMusic = g_conf.s_musicvolume.GetInt();
 
+	Text::Create(this, x, y += 28, g_lang.action_self_destruct.Get(), alignTextLT);
+	_selfDestructBinding = Text::Create(this, x + 215, y, "", alignTextLT);
+	_allowSelfDestruct = CheckBox::Create(this, x, y + 24, g_lang.settings_allow_self_destruct.Get());
+	_allowSelfDestruct->SetCheck(g_conf.g_allow_self_destruct.Get());
 
 	//
 	// OK & Cancel
 	//
 
-	Button::Create(this, g_lang.common_ok.Get(), 304, 256)->eventClick.bind(&SettingsDlg::OnOK, this);
-	Button::Create(this, g_lang.common_cancel.Get(), 408, 256)->eventClick.bind(&SettingsDlg::OnCancel, this);
+	Button::Create(this, g_lang.common_ok.Get(), 304, 304)->eventClick.bind(&SettingsDlg::OnOK, this);
+	Button::Create(this, g_lang.common_cancel.Get(), 408, 304)->eventClick.bind(&SettingsDlg::OnCancel, this);
 
 
+	_profiles->eventChangeCurSel.bind(&SettingsDlg::OnSelectProfile, this);
 	_profiles->SetCurSel(0, true);
 	GetManager()->SetFocusWnd(_profiles);
 }
@@ -164,6 +168,13 @@ void SettingsDlg::OnSelectProfile(int index)
 {
 	_editProfile->SetEnabled( -1 != index );
 	_deleteProfile->SetEnabled( -1 != index );
+	string_t key;
+	if( index >= 0 )
+	{
+		ConfControllerProfile profile(g_conf.dm_profiles.GetTable(_profiles->GetData()->GetItemText(index, 0)));
+		key = GetKeyName(GetKeyCode(profile.key_self_destruct.Get()));
+	}
+	_selfDestructBinding->SetText(key);
 }
 
 void SettingsDlg::OnOK()
@@ -174,6 +185,7 @@ void SettingsDlg::OnOK()
 	g_conf.g_showdamage.Set(_showDamage->GetCheck());
 	g_conf.g_shownames.Set(_showNames->GetCheck());
 	g_conf.r_askformode.Set(_askDisplaySettings->GetCheck());
+	g_conf.g_allow_self_destruct.Set(_allowSelfDestruct->GetCheck());
 
 	Close(_resultCancel); // return cancel to show back the main menu
 }
@@ -257,6 +269,7 @@ ControlProfileDlg::ControlProfileDlg(Window *parent, const char *profileName)
 	AddAction(_profile.key_left         , g_lang.action_turn_left.Get()     );
 	AddAction(_profile.key_right        , g_lang.action_turn_right.Get()    );
 	AddAction(_profile.key_fire         , g_lang.action_fire.Get()          );
+	AddAction(_profile.key_self_destruct, g_lang.action_self_destruct.Get() );
 	AddAction(_profile.key_light        , g_lang.action_toggle_lights.Get() );
 	AddAction(_profile.key_tower_left   , g_lang.action_tower_left.Get()    );
 	AddAction(_profile.key_tower_right  , g_lang.action_tower_right.Get()   );
@@ -285,6 +298,9 @@ ControlProfileDlg::~ControlProfileDlg()
 
 void ControlProfileDlg::OnSelectAction(int index)
 {
+	if( _activeIndex >= 0 )
+		_actions->GetData()->SetItemText(_activeIndex, 1, _previousBinding);
+	_previousBinding = _actions->GetData()->GetItemText(index, 1);
 	_actions->GetData()->SetItemText(index, 1, "...");
 	_time = 0;
 	_activeIndex = index;
@@ -312,6 +328,8 @@ void ControlProfileDlg::AddAction(ConfVarString &var, const string_t &display)
 
 void ControlProfileDlg::OnOK()
 {
+	if( _activeIndex >= 0 )
+		_actions->GetData()->SetItemText(_activeIndex, 1, _previousBinding);
 	if( _nameEdit->GetText().empty() || !g_conf.dm_profiles.Rename(_profile->GetRoot(), _nameEdit->GetText()) )
 	{
 		return;
@@ -349,24 +367,13 @@ void ControlProfileDlg::OnTimeStep(float dt)
 	{
 		if( g_env.envInputs.IsKeyPressed(k) )
 		{
-			if( _skipNextKey )
-			{
-				return;
-			}
-			if( DIK_ESCAPE != k )
-			{
-				_actions->GetData()->SetItemText(_activeIndex, 1, GetKeyName(k));
-			}
-			else
-			{
-				_actions->GetData()->SetItemText(_activeIndex, 1, GetKeyName(GetKeyCode(
-					_profile->GetRoot()->GetStr((const char *) _actions->GetData()->GetItemData(_activeIndex), "")->Get())) );
-			}
-//			g_pKeyboard->SetCooperativeLevel(g_env.hMainWnd, DISCL_NONEXCLUSIVE | DISCL_FOREGROUND);
+			if( _skipNextKey ) return;
+			_actions->GetData()->SetItemText(_activeIndex, 1, DIK_ESCAPE == k ? _previousBinding : GetKeyName(k));
+			_activeIndex = -1;
 			SetTimeStep(false);
+			return;
 		}
 	}
-
 	_skipNextKey = false;
 }
 

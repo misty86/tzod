@@ -40,6 +40,7 @@ void ControlPacket::fromvs(const VehicleState &vs)
 	wControlState |= STATE_FIRE        * (false != vs._bState_Fire);
 	wControlState |= STATE_ALLOWDROP   * (false != vs._bState_AllowDrop);
 	wControlState |= STATE_ENABLELIGHT * (false != vs._bLight);
+	wControlState |= STATE_SELFDESTRUCT * (false != vs._bState_SelfDestruct);
 
 	if( vs._bExplicitBody )
 	{
@@ -73,6 +74,7 @@ void ControlPacket::tovs(VehicleState &vs) const
 	vs._bState_MoveBack    = (0 != (wControlState & STATE_MOVEBACK));
 	vs._bState_Fire        = (0 != (wControlState & STATE_FIRE));
 	vs._bState_AllowDrop   = (0 != (wControlState & STATE_ALLOWDROP));
+	vs._bState_SelfDestruct = (0 != (wControlState & STATE_SELFDESTRUCT));
 
 	vs._bLight         = (0 != (wControlState & STATE_ENABLELIGHT));
 

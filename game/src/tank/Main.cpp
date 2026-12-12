@@ -589,14 +589,11 @@ bool ZodApp::Pre()
 	g_gui->GetDesktop()->Resize((float) g_render->GetWidth(), (float) g_render->GetHeight());
 
 
-	TRACE("Running startup script '%s'", FILE_STARTUP);
-	if( !script_exec_file(g_env.L, FILE_STARTUP) )
+	if( !g_level->init_intro() )
 	{
 		TRACE("ERROR: in startup script");
 		MessageBox(g_env.hMainWnd, "startup script error", TXT_VERSION, MB_ICONERROR);
 	}
-
-	g_level->_gameType = GT_INTRO;
 
 	if( g_cmdline.delay <= 0 )
 		static_cast<UI::Desktop*>(g_gui->GetDesktop())->ApplyCmdLine();

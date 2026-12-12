@@ -3,6 +3,9 @@
 #include "stdafx.h"
 #include "RigidBodyDinamic.h"
 #include "Projectiles.h"
+#include "Player.h"
+#include "Vehicle.h"
+#include "Weapons.h"
 #include "Sound.h"
 #include "Effects.h"
 
@@ -386,8 +389,36 @@ void GC_RigidBodyDynamic::PopState()
 	_contactsStack.pop();
 }
 
+static void ApplyCollisionDamage(GC_RigidBodyDynamic *target, float damage, const vec2d &hit,
+                                 GC_Player *owner, GC_Vehicle *ramAttacker)
+{
+	// Ram attackers are recorded only for contacts between two vehicles.
+	if( ramAttacker && !ramAttacker->IsKilled() )
+		static_cast<GC_Vehicle*>(target)->TakeDamage(damage, hit, owner, ramAttacker);
+	else
+		target->TakeDamage(damage, hit, owner);
+}
+
 void GC_RigidBodyDynamic::ProcessResponse(float dt)
 {
+	// Classify a charge before the solver changes the contact velocities.
+	for( Contact &contact : _contacts )
+	{
+		auto *first = dynamic_cast<GC_Vehicle*>(contact.obj1_d);
+		auto *second = dynamic_cast<GC_Vehicle*>(contact.obj2_d);
+		if( !first || !second )
+			continue;
+
+		if( dynamic_cast<const GC_Weap_Ram*>(first->GetWeapon()) )
+			contact.firstRam = first;
+		if( dynamic_cast<const GC_Weap_Ram*>(second->GetWeapon()) )
+			contact.secondRam = second;
+		const bool firstCharges = contact.firstRam && first->_lv * contact.n < 0;
+		const bool secondCharges = contact.secondRam && second->_lv * contact.n > 0;
+		contact.protectFirstRam = firstCharges && !secondCharges;
+		contact.protectSecondRam = secondCharges && !firstCharges;
+	}
+
 	for( int i = 0; i < 128; i++ )
 	{
 		for( ContactList::iterator it = _contacts.begin(); it != _contacts.end(); ++it )
@@ -414,8 +445,14 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 				{
 					if( it->obj2_d )
 					{
-						it->obj1_d->TakeDamage(a/60 * it->obj2_d->_percussion * it->obj1_d->_fragility, it->o, it->obj2_d->GetOwner());
-						it->obj2_d->TakeDamage(a/60 * it->obj1_d->_percussion * it->obj2_d->_fragility, it->o, it->obj1_d->GetOwner());
+						// A lethal hit can detach the victim's weapon and clear its owner.
+						const float damageToFirst = a/60 * it->obj2_d->_percussion * it->obj1_d->_fragility;
+						const float damageToSecond = a/60 * it->obj1_d->_percussion * it->obj2_d->_fragility;
+						const auto firstOwner = WrapRawPtr(it->obj1_d->GetOwner());
+						if( !it->protectFirstRam )
+							ApplyCollisionDamage(it->obj1_d, damageToFirst, it->o, it->obj2_d->GetOwner(), it->secondRam);
+						if( !it->protectSecondRam && !it->obj2_d->IsKilled() )
+							ApplyCollisionDamage(it->obj2_d, damageToSecond, it->o, GetRawPtr(firstOwner), it->firstRam);
 					}
 					else
 					{

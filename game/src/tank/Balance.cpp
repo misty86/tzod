@@ -68,7 +68,7 @@ void LoadBalance(const char *fileName)
 	FILE *f = fopen(fileName, "r");
 	if( !f )
 	{
-		SaveBalance(fileName); // no file: the original numbers, written out so there is a file to edit
+		SaveBalance(fileName); // write the defaults to create an editable file
 		return;
 	}
 	std::vector<std::pair<std::string, float> > values;
@@ -110,7 +110,7 @@ bool SaveBalance(const char *fileName)
 	FILE *f = fopen(fileName, "w");
 	if( !f )
 		return false;
-	fputs("-- gameplay balance (F9 in the game); delete this file to restore the original numbers\n", f);
+	fputs("-- gameplay balance (F9 in the game); delete this file to restore the defaults\n", f);
 	for( size_t i = 0; i < sizeof(s_vars) / sizeof(s_vars[0]); ++i )
 	{
 		// the shortest text that loads back as the same float: 0.65, not 0.649999976

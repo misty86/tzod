@@ -37,7 +37,7 @@ struct VehicleState
 			bool _bState_AllowDrop   : 1;
 			bool _bLight             : 1;
 			bool _bExplicitTower     : 1;
-			bool _reserved           : 1;
+			bool _bState_SelfDestruct : 1;
 		};
 		BYTE flags;
 	};
@@ -55,6 +55,7 @@ const unsigned int STATE_TOWERLEFT     = 0x0040;
 const unsigned int STATE_TOWERRIGHT    = 0x0080;
 const unsigned int STATE_TOWERCENTER   = 0x0100;
 const unsigned int STATE_ENABLELIGHT   = 0x0200;
+const unsigned int STATE_SELFDESTRUCT  = 0x0400;
 
 const unsigned int MODE_EXPLICITTOWER  = 0x1000;
 const unsigned int MODE_EXPLICITBODY   = 0x2000;

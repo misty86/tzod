@@ -181,6 +181,14 @@ void Level::HitLimit()
 	PLAY(SND_Limit, vec2d(0,0));
 }
 
+bool Level::init_intro()
+{
+	TRACE("Running startup script '%s'", FILE_STARTUP);
+	const bool ok = script_exec_file(g_env.L, FILE_STARTUP);
+	_gameType = GT_INTRO;
+	return ok;
+}
+
 bool Level::init_emptymap(int X, int Y)
 {
 	assert(IsSafeMode());

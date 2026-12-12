@@ -148,10 +148,13 @@ IMPLEMENT_SELF_REGISTRATION(GC_Explosion)
 	return true;
 }
 
-GC_Explosion::GC_Explosion(GC_Player *owner)
+static constexpr DWORD ExplosionHasDamageExclusion = GC_FLAG_2DSPRITE_;
+
+GC_Explosion::GC_Explosion(GC_Player *owner, GC_RigidBodyStatic *damageExclusion)
   : GC_2dSprite()
   , _owner(owner)
   , _light(new GC_Light(GC_Light::LIGHT_POINT))
+  , _damageExclusion(damageExclusion)
   , _time(0)
   , _time_life(0.5f)
   , _time_boom(0)
@@ -162,6 +165,7 @@ GC_Explosion::GC_Explosion(GC_Player *owner)
 	SetZ(Z_EXPLODE);
 	SetDirection(vrand(1));
 	SetEvents(GC_FLAG_OBJECT_EVENTS_TS_FIXED);
+	SetFlags(ExplosionHasDamageExclusion, damageExclusion != nullptr);
 }
 
 GC_Explosion::GC_Explosion(FromFile)
@@ -177,6 +181,7 @@ GC_Explosion::~GC_Explosion()
 void GC_Explosion::Kill()
 {
 	_owner = NULL;
+	_damageExclusion = NULL;
 	SAFE_KILL(_light);
 	GC_2dSprite::Kill();
 }
@@ -191,6 +196,9 @@ void GC_Explosion::Serialize(SaveFile &f)
 	f.Serialize(_time_boom);
 	f.Serialize(_time_life);
 	f.Serialize(_owner);
+	// Saves made before this flag was added contain no exclusion pointer.
+	if( CheckFlags(ExplosionHasDamageExclusion) )
+		f.Serialize(_damageExclusion);
 }
 
 void GC_Explosion::InitLight()
@@ -376,7 +384,8 @@ void GC_Explosion::Boom(float radius, float damage)
 							dyn->ApplyImpulse(dir * (dam / d * bal::explosion_impulse), dyn->GetPos());
 						}
 					}
-					if( !pDamObject->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM) )
+					if( pDamObject != GetRawPtr(_damageExclusion) &&
+					    !pDamObject->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM) )
 					{
 						pDamObject->TakeDamage( dam, GetPos(), GetRawPtr(_owner) );
 					}
@@ -386,6 +395,8 @@ void GC_Explosion::Boom(float radius, float damage)
 	}
 
 	_owner = NULL;
+	_damageExclusion = NULL;
+	SetFlags(ExplosionHasDamageExclusion, false);
 	_boomOK = true;
 }
 
@@ -453,8 +464,8 @@ IMPLEMENT_SELF_REGISTRATION(GC_Boom_Big)
 	return true;
 }
 
-GC_Boom_Big::GC_Boom_Big(const vec2d &pos, GC_Player *owner)
-  : GC_Explosion(owner)
+GC_Boom_Big::GC_Boom_Big(const vec2d &pos, GC_Player *owner, GC_RigidBodyStatic *damageExclusion)
+  : GC_Explosion(owner, damageExclusion)
 {
 	_radius = 128;
 	_damage    = 90;

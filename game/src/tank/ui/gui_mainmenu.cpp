@@ -76,7 +76,8 @@ MainMenuDlg::MainMenuDlg(Window *parent)
 
 	if( !g_level->IsEmpty() && GT_DEATHMATCH == g_level->_gameType )
 	{
-		SwitchPanel(PT_SINGLEPLAYER);
+		// Keep the network menu available even if the host has just left.
+		SwitchPanel(g_client && !g_client->IsReplay() ? PT_MULTIPLAYER : PT_SINGLEPLAYER);
 	}
 }
 
@@ -257,6 +258,21 @@ void MainMenuDlg::OnNetworkProfile()
 //	SetVisible(false);
 	EditPlayerDlg *dlg = new EditPlayerDlg(GetParent(), g_conf.cl_playerinfo->GetRoot());
 //	dlg->eventClose.bind(&MainMenuDlg::OnCloseChild, this);
+}
+
+void MainMenuDlg::OnDisconnect()
+{
+	if( !g_client || !g_client->IsInOnlineGame() )
+		return;
+
+	// reset() also clears the match's queued scripts and on-screen messages.
+	if( !script_exec(g_env.L, "reset()") )
+		return;
+
+	SwitchPanel(PT_NONE);
+	GetManager()->SetFocusWnd(this);
+	if( !g_level->init_intro() )
+		static_cast<Desktop*>(GetManager()->GetDesktop())->ShowConsole(true);
 }
 
 void MainMenuDlg::OnEditor()
@@ -451,6 +467,11 @@ void MainMenuDlg::CreatePanel()
 		Button::Create(_panel, g_lang.network_join.Get(), 100, y)->eventClick.bind(&MainMenuDlg::OnJoin, this);
 		Button::Create(_panel, g_lang.network_internet.Get(), 200, y)->eventClick.bind(&MainMenuDlg::OnInternet, this);
 		Button::Create(_panel, g_lang.network_profile.Get(), 300, y)->eventClick.bind(&MainMenuDlg::OnNetworkProfile, this);
+		if( g_client && g_client->IsInOnlineGame() )
+		{
+			_disconnect = Button::Create(_panel, g_lang.network_disconnect.Get(), 400, y);
+			_disconnect->eventClick.bind(&MainMenuDlg::OnDisconnect, this);
+		}
 		break;
 	case PT_EDITOR:
 		_panelTitle->SetText(g_lang.editor_title.Get());
@@ -470,15 +491,25 @@ void MainMenuDlg::CreatePanel()
 
 void MainMenuDlg::OnTimeStep(float dt)
 {
+	// The server may go away while the multiplayer panel is open.
+	if( _disconnect && (!g_client || !g_client->IsInOnlineGame()) )
+	{
+		_disconnect->Destroy();
+		_disconnect = nullptr;
+	}
+
 	switch( _pstate )
 	{
+	case PS_NONE:
+		if( !_disconnect ) SetTimeStep(false);
+		break;
 	case PS_APPEARING:
 		_panel->Move(0, _panel->GetY() + dt * 1000);
 		if( _panel->GetY() >= 0 )
 		{
 			_panel->Move(0, 0);
 			_pstate = PS_NONE;
-			SetTimeStep(false);
+			SetTimeStep(_disconnect != nullptr);
 		}
 		break;
 	case PS_DISAPPEARING:
@@ -491,6 +522,7 @@ void MainMenuDlg::OnTimeStep(float dt)
 			}
 			_panel->Move(0, -_panelFrame->GetHeight());
 			_panelTitle = NULL;
+			_disconnect = nullptr;
 
 			if( PT_NONE != _ptype )
 			{

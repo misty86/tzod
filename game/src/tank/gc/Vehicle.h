@@ -76,6 +76,9 @@ class GC_Vehicle : public GC_VehicleBase
 
 	SafePtr<GC_Weapon>   _weapon;
 	SafePtr<GC_Player>   _player;
+	float _selfDestructTime = 0;
+
+	bool ApplyDamage(float damage, GC_Player *from, GC_Vehicle *ramAttacker);
 
 protected:
 	SafePtr<GC_VehicleVisualDummy> _visual;
@@ -86,6 +89,7 @@ public:
 
 	float GetMaxSpeed() const;
 	float GetMaxBrakingLength() const;
+	int GetSelfDestructSecondsLeft() const { return (int) ceilf(_selfDestructTime); }
 
 	GC_Weapon* GetWeapon() const { return GetRawPtr(_weapon); }
 
@@ -106,6 +110,7 @@ public:
 
 	// GC_RigidBodyStatic
 	virtual bool TakeDamage(float damage, const vec2d &hit, GC_Player *from);
+	bool TakeDamage(float damage, const vec2d &hit, GC_Player *from, GC_Vehicle *ramAttacker);
 	virtual unsigned char GetPassability() const { return 0; } // не является препятствием
 	virtual GC_Player* GetOwner() const { return GetRawPtr(_player); }
 
@@ -128,12 +133,14 @@ public:
 	{
 		DWORD cs = reinterpret_cast<const DWORD&>(_enginePower) ^ reinterpret_cast<const DWORD&>(_rotatePower);
 		cs ^= reinterpret_cast<const DWORD&>(_maxRotSpeed) ^ reinterpret_cast<const DWORD&>(_maxLinSpeed);
+		cs ^= reinterpret_cast<const DWORD&>(_selfDestructTime);
 		return GC_RigidBodyDynamic::checksum() ^ cs;
 	}
 #endif
 
 protected:
 	virtual bool Ignore(GC_RigidBodyStatic *test) const { return _visual == test; }
+	virtual void OnKilledByDamage(GC_Vehicle *) { OnDestroy(); }
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -217,7 +224,9 @@ public:
 	GC_Tank_Light(FromFile);
 
 	virtual float GetDefaultHealth() const { return 100; }
-	virtual void OnDestroy();
+
+protected:
+	void OnKilledByDamage(GC_Vehicle *ramAttacker) override;
 };
 
 // end of file

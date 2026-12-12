@@ -31,6 +31,7 @@ protected:
 	void OnJoin();
 	void OnInternet();
 	void OnNetworkProfile();
+	void OnDisconnect();
 
 	void OnEditor();
 	void OnNewMap();
@@ -62,6 +63,7 @@ protected:
 	Window    *_panel;
 	Window    *_panelFrame;
 	Text      *_panelTitle;
+	Button    *_disconnect = nullptr;
 	PanelType  _ptype;
 	PanelState _pstate;
 

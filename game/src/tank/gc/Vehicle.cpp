@@ -440,6 +440,8 @@ void GC_Vehicle::SetPlayer(const SafePtr<GC_Player> &player)
 	SetEvents(0);
 }
 
+static constexpr DWORD GC_FLAG_VEHICLE_SELF_DESTRUCT = GC_FLAG_VEHICLEBASE_;
+
 void GC_Vehicle::Serialize(SaveFile &f)
 {
 	GC_VehicleBase::Serialize(f);
@@ -448,6 +450,8 @@ void GC_Vehicle::Serialize(SaveFile &f)
 	f.Serialize(_player);
 	f.Serialize(_weapon);
 	f.Serialize(_visual);
+	if( CheckFlags(GC_FLAG_VEHICLE_SELF_DESTRUCT) )
+		f.Serialize(_selfDestructTime);
 }
 
 void GC_Vehicle::Kill()
@@ -575,6 +579,11 @@ void GC_Vehicle::ResetClass()
 
 bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 {
+	return TakeDamage(damage, hit, from, nullptr);
+}
+
+bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from, GC_Vehicle *ramAttacker)
+{
 	assert(!IsKilled());
 
 	DamageDesc dd;
@@ -588,9 +597,14 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 		return false;
 	}
 
-	SetHealthCur(GetHealth() - dd.damage);
+	return ApplyDamage(dd.damage, from, ramAttacker);
+}
 
-	fx::DamageShake(this, GetHealth() <= 0 ? 2.0f : dd.damage / GetHealthMax());
+bool GC_Vehicle::ApplyDamage(float damage, GC_Player *from, GC_Vehicle *ramAttacker)
+{
+	SetHealthCur(GetHealth() - damage);
+
+	fx::DamageShake(this, GetHealth() <= 0 ? 2.0f : damage / GetHealthMax());
 
 	if( GetHealth() <= 0 )
 	{
@@ -616,7 +630,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 					from->SetScore(from->GetScore() - 1);
 					font = "font_digits_red";
 					_snprintf_s(msg, _TRUNCATE, g_lang.msg_player_x_killed_his_friend_x.Get().c_str(),
-						dd.from->GetNick().c_str(),
+						from->GetNick().c_str(),
 						GetOwner()->GetNick().c_str());
 				}
 				else
@@ -651,7 +665,7 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 
 		{
 			SafePtr<GC_Object> refHolder(this);
-			OnDestroy();
+			OnKilledByDamage(ramAttacker);
 			Kill();
 		}
 
@@ -678,6 +692,21 @@ void GC_Vehicle::TimeStepFixed(float dt)
 	GC_VehicleBase::TimeStepFixed( dt );
 	if( IsKilled() ) return;
 
+	if( _selfDestructTime > 0 )
+	{
+		_selfDestructTime -= dt;
+		if( _selfDestructTime <= 0.00001f )
+		{
+			// Self-destruction bypasses the shield but uses normal death and scoring.
+			ApplyDamage(GetHealth(), GetOwner(), nullptr);
+			return;
+		}
+	}
+	else if( _stateReal._bState_SelfDestruct )
+	{
+		_selfDestructTime = 5.0f;
+		SetFlags(GC_FLAG_VEHICLE_SELF_DESTRUCT, true);
+	}
 
 	// fire...
 	if( _weapon && _stateReal._bState_Fire )
@@ -781,10 +810,10 @@ void GC_Tank_Light::SetDefaults()
 }
 */
 
-void GC_Tank_Light::OnDestroy()
+void GC_Tank_Light::OnKilledByDamage(GC_Vehicle *ramAttacker)
 {
-	new GC_Boom_Big(GetPos(), NULL);
-	GC_Vehicle::OnDestroy();
+	new GC_Boom_Big(GetPos(), nullptr, ramAttacker);
+	GC_Vehicle::OnKilledByDamage(ramAttacker);
 }
 
 // end of file

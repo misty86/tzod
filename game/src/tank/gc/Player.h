@@ -131,6 +131,7 @@ class GC_PlayerLocal : public GC_PlayerHuman
 	int _keyLeft;
 	int _keyRight;
 	int _keyFire;
+	int _keySelfDestruct;
 	int _keyLight;
 	int _keyTowerLeft;
 	int _keyTowerRight;
@@ -146,6 +147,7 @@ class GC_PlayerLocal : public GC_PlayerHuman
 	//
 
 	mutable bool _lastLightKeyState;
+	bool _lastSelfDestructKeyState = false;
 	mutable bool _lastLightsState;
 
 protected:

@@ -161,6 +161,7 @@ public:
 	void HitLimit();
 
 
+	bool init_intro();
 	bool init_emptymap(int X, int Y);
 	bool init_import_and_edit(const char *mapName);
 

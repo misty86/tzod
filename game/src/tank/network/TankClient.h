@@ -124,6 +124,7 @@ public:
 	// the build flavour (NETWORK_DEBUG changes the control packets) but not to the exe version.
 	void StartReplay(const std::string &file);
 	bool IsReplay() const { return _replay; }
+	bool IsInOnlineGame() const { return _gameStarted && !_replay && !_hostLeft && _peer; }
 	void ShutDown();
 
 	// called once per main loop iteration outside of any network callback
