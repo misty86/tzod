@@ -71,6 +71,8 @@ public:
 
 	void  SetRespawnTime(float respawnTime); // < 0: the balance value (F9), read at every step
 	float GetRespawnTime() const;
+	void DisableRespawn();
+	bool HasRespawnPoint() const { return _label != nullptr; }
 
 	void SetRespawn(bool respawn) { SetFlags(GC_FLAG_PICKUP_RESPAWN, respawn); }
 	bool GetRespawn() const       { return CheckFlags(GC_FLAG_PICKUP_RESPAWN); }

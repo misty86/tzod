@@ -867,6 +867,83 @@ int luaT_object(lua_State *L)
 	return 1;
 }
 
+// Return a snapshot so a map script can update actors without mutating an iterator.
+static int luaT_objects_of_type(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	ObjectType type = ObjectTypes::GetTypeByName(name);
+	if( type == INVALID_OBJECT_TYPE )
+		return luaL_error(L, "unknown type '%s'", name);
+
+	lua_newtable(L);
+	int count = 0;
+	FOREACH(g_level->GetList(LIST_objects), GC_Object, obj)
+	{
+		if( !obj->IsKilled() && obj->GetType() == type )
+		{
+			luaT_pushobject(L, obj);
+			lua_rawseti(L, -2, ++count);
+		}
+	}
+	return 1;
+}
+
+static int luaT_single_use(lua_State *L)
+{
+	luaT_checkobjectT<GC_Pickup>(L, 1)->DisableRespawn();
+	return 0;
+}
+
+// A square in world coordinates, with extra clearance for moving tanks.
+static bool CanPlaceBlock(const vec2d &center, float half, float clearance)
+{
+	if( !(half > 0 && clearance >= 0 && center.x >= half && center.y >= half &&
+		center.x + half <= g_level->_sx && center.y + half <= g_level->_sy) )
+		return false;
+
+	FOREACH(g_level->GetList(LIST_vehicles), GC_Vehicle, tank)
+	{
+		if( tank->IsKilled() ) continue;
+		vec2d d = tank->GetPos() - center;
+		d.x = std::max(0.0f, fabsf(d.x) - half);
+		d.y = std::max(0.0f, fabsf(d.y) - half);
+		if( d.sqr() <= clearance * clearance ) return false;
+	}
+	FOREACH(g_level->GetList(LIST_pickups), GC_Pickup, item)
+	{
+		if( item->IsKilled() || item->GetCarrier() || !item->GetVisible() ) continue;
+		const vec2d d = item->GetPos() - center;
+		if( fabsf(d.x) <= half && fabsf(d.y) <= half ) return false;
+	}
+
+	// Ignore local prediction sprites. Only authoritative bodies block placement.
+	FRECT bounds = { (center.x - half) / LOCATION_SIZE, (center.y - half) / LOCATION_SIZE,
+		(center.x + half) / LOCATION_SIZE, (center.y + half) / LOCATION_SIZE };
+	PtrList<ObjectList> cells;
+	g_level->grid_rigid_s.OverlapRect(cells, bounds);
+	for( auto it = cells.begin(); it != cells.end(); ++it )
+	{
+		FOREACH(**it, GC_RigidBodyStatic, body)
+		{
+			if( body->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM | GC_FLAG_OBJECT_KILLED) ) continue;
+			vec2d point, normal;
+			float depth;
+			if( body->CollideWithRect(vec2d(half, half), center, vec2d(1, 0), point, normal, depth)
+				&& depth > 0.001f ) return false; // touching a neighbouring wall is fine
+		}
+	}
+	return true;
+}
+
+static int luaT_can_place_block(lua_State *L)
+{
+	const vec2d center((float) luaL_checknumber(L, 1), (float) luaL_checknumber(L, 2));
+	const float side = (float) luaL_checknumber(L, 3);
+	const float clearance = (float) luaL_checknumber(L, 4);
+	lua_pushboolean(L, CanPlaceBlock(center, side * 0.5f, clearance));
+	return 1;
+}
+
 // damage(hp, "victim")
 int luaT_damage(lua_State *L)
 {
@@ -1196,6 +1273,9 @@ lua_State* script_open(void)
 	lua_register(L, "music",    luaT_music);
 
 	lua_register(L, "object",   luaT_object);
+	lua_register(L, "objects_of_type", luaT_objects_of_type);
+	lua_register(L, "single_use", luaT_single_use);
+	lua_register(L, "can_place_block", luaT_can_place_block);
 
 	lua_register(L, "actor",    luaT_actor);
 	lua_register(L, "service",  luaT_service);

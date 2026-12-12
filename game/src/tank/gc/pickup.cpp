@@ -127,6 +127,12 @@ void GC_Pickup::Respawn()
 	fx::PickupRespawn(GetPos());
 }
 
+void GC_Pickup::DisableRespawn()
+{
+	// Disappear() permanently removes a pickup without a home label.
+	SAFE_KILL(_label);
+}
+
 bool GC_Pickup::Disappear()
 {
 	if( GetCarrier() )
@@ -218,6 +224,7 @@ void GC_Pickup::TimeStepFixed(float dt)
 						}
 					}
 				}
+				if( IsKilled() ) return;
 			}
 		}
 		else
@@ -808,6 +815,8 @@ void GC_pu_Booster::TimeStepFloat(float dt)
 
 void GC_pu_Booster::TimeStepFixed(float dt)
 {
+	// An unarmed tank can consume a single-use booster during Attach().
+	SafePtr<GC_Object> refHolder(this);
 	GC_Pickup::TimeStepFixed(dt);
 	if( GetCarrier() )
 	{

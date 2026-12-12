@@ -460,8 +460,13 @@ void GC_Vehicle::Kill()
 
 	if( _weapon )
 	{
-		_weapon->SetRespawn(true);
-		_weapon->Detach();
+		if( _weapon->HasRespawnPoint() )
+		{
+			_weapon->SetRespawn(true);
+			_weapon->Detach();
+		}
+		else
+			_weapon->Disappear();
 	}
 
 	_player = NULL;
