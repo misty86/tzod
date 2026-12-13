@@ -86,6 +86,7 @@ class EditPlayerDlg : public Dialog
 
 public:
 	EditPlayerDlg(Window *parent, ConfVarTable *info);
+	void RefreshSkins(int team);
 
 protected:
 	void OnOK();
@@ -113,6 +114,7 @@ class EditBotDlg : public Dialog
 
 public:
 	EditBotDlg(Window *parent, ConfVarTable *info);
+	void RefreshSkins(int team);
 
 	static const char levels[AI_MAX_LEVEL+1][16];
 

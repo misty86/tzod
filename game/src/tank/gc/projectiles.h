@@ -118,6 +118,9 @@ public:
 
 ///////////////////////////////////////////////////////////////////////////////
 
+// Turrets and disk fragments also use GC_Bullet.
+#define GC_FLAG_BULLET_MINIGUN GC_FLAG_PROJECTILE_
+
 class GC_Bullet : public GC_Projectile
 {
 	DECLARE_SELF_REGISTRATION(GC_Bullet);
@@ -175,6 +178,7 @@ class GC_BfgCore : public GC_Projectile
 private:
 	SafePtr<GC_RigidBodyDynamic> _target;
 	float _time;
+	float _digRemaining = 0;
 	void FindTarget();
 
 public:
@@ -270,10 +274,12 @@ public:
 class GC_Disk : public GC_Projectile
 {
 	DECLARE_SELF_REGISTRATION(GC_Disk);
+	int _bricksCut = 0;
 
 public:
 	GC_Disk(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_Disk(FromFile);
+	virtual void Serialize(SaveFile &f);
 	virtual void SetupLight();
 	virtual ~GC_Disk();
 

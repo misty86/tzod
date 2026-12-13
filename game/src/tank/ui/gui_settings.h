@@ -23,6 +23,7 @@ class SettingsDlg : public Dialog
 	CheckBox  *_showTime;
 	CheckBox  *_showDamage;
 	CheckBox  *_showNames;
+	CheckBox  *_tankHeading;
 	CheckBox  *_askDisplaySettings;
 	CheckBox  *_allowSelfDestruct;
 

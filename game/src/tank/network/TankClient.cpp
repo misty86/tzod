@@ -523,6 +523,7 @@ void TankClient::ClStartGame(Peer *from, int task, const Variant &arg)
 {
 	if( _gameStarted )
 		return;
+	g_level->PrepareMapRoster();
 	_gameStarted = true;
 	_epoch = 0;
 	_frameNext = 0;
@@ -821,8 +822,14 @@ void TankClient::ClBalance(Peer *from, int task, const Variant &arg)
 	const BalanceList &list = arg.Value<BalanceList>();
 	for( size_t i = 0; i < list.size(); ++i )
 	{
-		if( _finite(list[i].value) )
-			SetBalance(list[i].name, list[i].value); // unknown names are ignored
+		const auto &entry = list[i];
+		if( !_finite(entry.value) ) continue;
+		if( entry.name == "bot_view_width" || entry.name == "bot_view_height" )
+		{
+			if( entry.value > 0 && entry.value <= LEVEL_MAXSIZE * CELL_SIZE )
+				(entry.name == "bot_view_width" ? botViewWidth : botViewHeight) = entry.value;
+		}
+		else SetBalance(entry.name, entry.value); // unknown names are ignored
 	}
 
 	// the host keeps what he tuned (the first message is only the initial copy of his own values)

@@ -185,6 +185,49 @@ Desktop::~Desktop()
 	g_conf.ui_showtime.eventChange = NULL;
 }
 
+static void DrawBridgeMatch(const DrawingContext *dc, float width, float height)
+{
+	const auto &match = g_level->bridges;
+	const float center = floorf(width / 2);
+	const auto font = g_texman->FindSprite("font_default");
+	const auto panel = g_texman->FindSprite("scoretbl");
+	const DWORD blue = 0xffffbb72, red = 0xff807bff;
+	auto backdrop = [&](float y, float w, float h)
+	{
+		FRECT rect = {center - w/2, y, center + w/2, y+h};
+		dc->DrawSprite(&rect, panel, 0xee29231e, 0);
+	};
+	auto text = [&](float x, float y, DWORD color, const string_t &label)
+	{
+		dc->DrawBitmapText(x+1, y+1, font, 0xff000000, label, alignTextCT);
+		dc->DrawBitmapText(x, y, font, color, label, alignTextCT);
+	};
+	const int seconds = (int)ceil(match.remaining);
+	char clock[16];
+	sprintf_s(clock, "%02d:%02d", seconds/60, seconds%60);
+	backdrop(4, 366, 34);
+	text(center-113, 11, blue, "Синие " + std::to_string(match.blue));
+	text(center, 11, seconds <= 30 ? red : 0xffffffff, clock);
+	text(center+113, 11, red, std::to_string(match.red) + " Красные");
+	if( match.intermission <= 0 ) return;
+
+	const string_t title = match.winner == 1 ? "Команда синих победила!" :
+		match.winner == 2 ? "Команда красных победила!" : "Ничья!";
+	const DWORD tint = match.winner == 1 ? blue : match.winner == 2 ? red : 0xffffffff;
+	const float scale = std::min(2.0f, (width - 40) / (14.0f * title.size()));
+	const float top = floorf(height / 2) - 48;
+	backdrop(top, std::min(width, 760.0f), 96);
+	float x = center - 7 * scale * title.size();
+	for( unsigned char c : title )
+	{
+		FRECT glyph = {x, top+12, x+15*scale, top+12+20*scale};
+		dc->DrawSprite(&glyph, font, tint, c-32);
+		x += 14*scale;
+	}
+	string_t caption = g_level->_limitHit ? "Матч завершён" : "Раунд " + std::to_string(match.round);
+	text(center, top+62, 0xffffffff, caption + "   " + std::to_string(match.blue) + " : " + std::to_string(match.red));
+}
+
 void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 {
 	g_worldView->Render(*g_level);
@@ -208,6 +251,7 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 			g_texman->FindSprite("font_digits_red"), 0xffffffff, std::to_string(seconds), alignTextCT);
 	}
 
+	if( g_level->bridges.round ) DrawBridgeMatch(dc, GetWidth(), GetHeight());
 	Window::DrawChildren(dc, sx, sy);
 }
 

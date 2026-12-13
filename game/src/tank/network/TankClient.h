@@ -56,6 +56,8 @@ public:
 	DWORD _statStart;         // waits for frames over the last 10 s, written to the log
 	unsigned int _statWaits, _statWaitMs, _statWaitMax;
 	bool _gameStarted;
+	// Shared bot viewport, in world units. Defaults for old recordings.
+	float botViewWidth = 1024, botViewHeight = 768;
 
 	void RegisterHandlers();
 	FILE *_recFile;

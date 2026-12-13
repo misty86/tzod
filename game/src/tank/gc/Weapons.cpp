@@ -655,7 +655,8 @@ void GC_Weap_AutoCannon::TimeStepFixed(float dt)
 		if( _advanced )
 			_nshots  = 0;
 
-		if( _time >= _timeReload && !_firing )
+		// Read the switch during reload so F9 also works with a carried weapon.
+		if( !_firing && _time >= (g_level->DiggingBoostEnabled() ? std::min(2.0f, _timeReload) : _timeReload) )
 		{
 			_firing = true;
 			_nshots  = 0;
@@ -1517,6 +1518,7 @@ void GC_Weap_Minigun::TimeStepFixed(float dt)
 				}
 
 				GC_Bullet *tmp = new GC_Bullet(GetPos() + a * 18.0f, a * SPEED_BULLET, GetCarrier(), GetCarrier()->GetOwner(), _advanced );
+				tmp->SetFlags(GC_FLAG_BULLET_MINIGUN, true);
 				tmp->TimeStepFixed(_timeShot);
 			}
 

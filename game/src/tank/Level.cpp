@@ -34,9 +34,13 @@
 #include "ui/gui_widgets.h"
 
 #include "gc/GameClasses.h"
+#include "gc/crate.h"
+#include "gc/projectiles.h"
+#include "gc/pickup.h"
 #include "gc/RigidBodyDinamic.h"
 #include "gc/Player.h"
 #include "gc/Vehicle.h"
+#include "gc/Weapons.h"
 #include "gc/Sound.h"
 #include "gc/Camera.h"
 
@@ -153,6 +157,7 @@ void Level::Clear()
 	// reset variables
 	_scheduler.Reset();
 	_time = 0;
+	bridges = {};
 	_limitHit = false;
 	_frozen = false;
 	_gameType = -1;
@@ -240,6 +245,224 @@ void Level::init_newdm(const SafePtr<FS::Stream> &s, unsigned long seed)
 
 	SetEditorMode(false);
 	Import(s, &seed);
+}
+
+bool Level::DiggingBoostEnabled() const
+{
+	return bal::diggers_boost >= 0.5f && FindObject("diggers_spawn");
+}
+
+int Level::MapPlayerLimit() const
+{
+	if( FindObject("four_bridges") ) return 8;
+	if( FindObject("diggers_spawn") ) return DIGGERS_PLAYERS;
+	return INT_MAX;
+}
+
+// Called after the lobby has finished creating players, before the
+// first simulation frame. Peers use the same order, independent of local RNG.
+void Level::PrepareMapRoster()
+{
+	if( FindObject("four_bridges") )
+	{
+		if( !bridges.round ) PrepareBridgeRoster();
+		return;
+	}
+	if( !FindObject("diggers_spawn") ) return;
+
+	struct Team
+	{
+		string_t skin;
+		int size = 0;
+	};
+	std::map<int, Team> teams;
+	std::vector<GC_PlayerAI*> bots;
+	int humans = 0;
+	FOREACH(GetList(LIST_players), GC_Player, player)
+	{
+		if( player->IsKilled() ) continue;
+		if( auto *bot = dynamic_cast<GC_PlayerAI*>(player) )
+			bots.push_back(bot);
+		else
+		{
+			++humans;
+			if( int team = player->GetTeam() )
+			{
+				teams[team].skin = player->GetSkin();
+				++teams[team].size;
+			}
+		}
+	}
+
+	// A human joining late takes precedence over a manually added bot.
+	while( !bots.empty() && humans + bots.size() > DIGGERS_PLAYERS )
+	{
+		bots.back()->Kill();
+		bots.pop_back();
+	}
+	for( auto *bot : bots )
+		if( int team = bot->GetTeam() )
+			teams[team].skin = bot->GetSkin();
+
+	// With only one team, automatic opponents play solo. Keep its skin
+	// off those opponents and use the same stock palette on every peer.
+	std::vector<string_t> skins = {"red", "blue", "yellow", "neutral", "FBI Tank"};
+	if( teams.size() == 1 )
+	{
+		auto &team = teams.begin()->second;
+		skins.erase(std::remove(skins.begin(), skins.end(), team.skin), skins.end());
+		for( auto *bot : bots )
+			if( bot->GetTeam() ) ++team.size;
+	}
+	while( humans + bots.size() < DIGGERS_PLAYERS )
+	{
+		auto *bot = new GC_PlayerAI();
+		bot->SetClass("default");
+		bot->SetNick("Bot " + std::to_string(bots.size() + 1));
+		if( teams.size() < 2 )
+			bot->SetSkin(skins[bots.size() % skins.size()]);
+		bots.push_back(bot);
+	}
+
+	if( teams.size() >= 2 )
+	{
+		for( auto *bot : bots )
+		{
+			auto smallest = teams.begin();
+			for( auto it = teams.begin(); it != teams.end(); ++it )
+				if( it->second.size < smallest->second.size ||
+					(it->second.size == smallest->second.size && it->first == bot->GetTeam()) )
+					smallest = it;
+			bot->SetTeam(smallest->first);
+			bot->SetSkin(smallest->second.skin);
+			++smallest->second.size;
+		}
+	}
+	TRACE("Kopateli: %d humans, %u bots", humans, (unsigned) bots.size());
+	for( const auto &team : teams )
+		TRACE("Kopateli: team %d, %d players, skin '%s'", team.first, team.second.size, team.second.skin.c_str());
+}
+
+void Level::PrepareBridgeRoster()
+{
+	std::vector<GC_Player*> people, bots;
+	FOREACH(GetList(LIST_players), GC_Player, player)
+	{
+		if( player->IsKilled() ) continue;
+		if( dynamic_cast<GC_PlayerAI*>(player) ) bots.push_back(player);
+		else people.push_back(player);
+	}
+	while( !bots.empty() && people.size() + bots.size() > 8 )
+	{
+		bots.back()->Kill();
+		bots.pop_back();
+	}
+	while( people.size() + bots.size() < 8 )
+	{
+		auto bot = new GC_PlayerAI();
+		bot->SetClass("default");
+		bot->SetNick("Bot " + std::to_string(bots.size()+1));
+		bots.push_back(bot);
+	}
+	int count[3] = {};
+	auto assign = [&](GC_Player *player, int team)
+	{
+		if( team < 1 || team > 2 || count[team] >= 4 ) team = count[1] <= count[2] ? 1 : 2;
+		++count[team];
+		player->SetTeam(team);
+		player->SetSkin(team == 1 ? "blue" : "red");
+	};
+	// Reserve explicit choices first, in lobby order on every client.
+	std::vector<GC_Player*> unassigned;
+	for( auto player : people )
+	{
+		if( player->GetTeam() == 1 || player->GetTeam() == 2 ) assign(player, player->GetTeam());
+		else unassigned.push_back(player);
+	}
+	for( auto player : unassigned ) assign(player, 0);
+	for( auto bot : bots ) assign(bot, bot->GetTeam());
+	ResetBridgeRound();
+	TRACE("Bridges: %u humans, %u bots, blue %d red %d", (unsigned)people.size(), (unsigned)bots.size(), count[1], count[2]);
+}
+
+void Level::ResetBridgeRound()
+{
+	// Only the equipped type survives. Boosters and active effects expire
+	// with the old vehicle. Keep lobby order identical on every peer.
+	std::vector<std::pair<GC_Player*, ObjectType>> carried;
+	if( bridges.round )
+	{
+		FOREACH(GetList(LIST_players), GC_Player, player)
+		{
+			if( player->IsKilled() || player->IsAbsent() ) continue;
+			auto tank = player->GetVehicle();
+			if( tank && tank->GetWeapon() )
+				carried.emplace_back(player, tank->GetWeapon()->GetType());
+		}
+		FOREACH_SAFE(GetList(LIST_vehicles), GC_Vehicle, vehicle)
+			if( !vehicle->IsKilled() ) vehicle->Kill();
+		FOREACH_SAFE(GetList(LIST_objects), GC_Object, obj)
+		{
+			if( obj->IsKilled() ) continue;
+			if( dynamic_cast<GC_Projectile*>(obj) || dynamic_cast<GC_Pickup*>(obj) ||
+				dynamic_cast<GC_Explosion*>(obj) || dynamic_cast<GC_HealthDaemon*>(obj) ||
+				dynamic_cast<GC_Crate*>(obj) || obj->GetType() == GC_Wall::GetTypeStatic() )
+				obj->Kill();
+		}
+		if( !script_exec(g_env.L, "user.bridges.reset()") )
+		{
+			HitLimit();
+			return;
+		}
+	}
+	++bridges.round;
+	bridges.intermission = 0;
+	bridges.remaining = BridgeMatch::RoundSeconds;
+	bridges.winner = 0;
+	// The initial spawn happens on the first simulation frame. During a
+	// round change spawn and equip together, before input or AI can run.
+	bridges.spawning = bridges.round == 1;
+	FOREACH(GetList(LIST_players), GC_Player, player)
+	{
+		if( player->IsKilled() || player->IsAbsent() ) continue;
+		if( bridges.spawning ) player->SetAbsent(false);
+		else player->SpawnVehicle();
+	}
+	for( const auto &entry : carried )
+	{
+		auto tank = entry.first->GetVehicle();
+		if( !tank ) continue;
+		const auto pos = tank->GetPos();
+		auto weapon = static_cast<GC_Weapon*>(CreateObject(entry.second, pos.x, pos.y));
+		weapon->DisableRespawn();
+		weapon->Attach(tank);
+	}
+	TRACE("Bridges: round %d started", bridges.round);
+}
+
+void Level::AdvanceBridgeRound(float dt)
+{
+	bridges.spawning = false;
+	bridges.remaining = std::max(0.0, bridges.remaining - dt);
+	int alive[3] = {};
+	double health[3] = {};
+	FOREACH(GetList(LIST_players), GC_Player, player)
+	{
+		if( player->IsKilled() || !player->GetVehicle() ) continue;
+		const int team = player->GetTeam();
+		if( team != 1 && team != 2 ) continue;
+		++alive[team];
+		health[team] += player->GetVehicle()->GetHealth();
+	}
+	if( alive[1] && alive[2] && bridges.remaining > 0 ) return;
+	if( alive[1] != alive[2] ) bridges.winner = alive[1] > alive[2] ? 1 : 2;
+	else if( health[1] != health[2] ) bridges.winner = health[1] > health[2] ? 1 : 2;
+	if( bridges.winner == 1 ) ++bridges.blue;
+	if( bridges.winner == 2 ) ++bridges.red;
+	bridges.intermission = 4;
+	TRACE("Bridges: winner %d, alive %d/%d, hp %.2f/%.2f, score %d/%d",
+		bridges.winner, alive[1], alive[2], health[1], health[2], bridges.blue, bridges.red);
+	if( bridges.Finished() ) HitLimit();
 }
 
 Level::~Level()
@@ -464,10 +687,20 @@ void Level::TraceAll( Grid<ObjectList> &list,
 
 void Level::Step(const ControlPacketVector &ctrl, float dt)
 {
+	if( bridges.intermission > 0 )
+	{
+		// Consume one predicted frame per local player while the world is still.
+		FOREACH(GetList(LIST_players), GC_Player, player)
+			if( !player->IsKilled() )
+				if( auto local = dynamic_cast<GC_PlayerLocal*>(player) ) local->DiscardBridgeInput();
+		bridges.intermission -= dt;
+		if( bridges.intermission <= 0 ) ResetBridgeRound();
+		return;
+	}
 	_time += dt;
 
 	// checked once per frame: all peers must stop at the same frame
-	if( g_conf.sv_timelimit.GetInt() && g_conf.sv_timelimit.GetInt() * 60 <= _time )
+	if( !bridges.round && g_conf.sv_timelimit.GetInt() && g_conf.sv_timelimit.GetInt() * 60 <= _time )
 	{
 		HitLimit();
 	}
@@ -501,6 +734,7 @@ void Level::Step(const ControlPacketVector &ctrl, float dt)
 	}
 
 	RunCmdQueue(dt);
+	if( bridges.round ) AdvanceBridgeRound(dt);
 
 
 	//

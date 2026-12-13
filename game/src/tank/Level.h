@@ -166,6 +166,26 @@ public:
 	bool init_import_and_edit(const char *mapName);
 
 	void init_newdm(const SafePtr<FS::Stream> &s, unsigned long seed);
+	struct BridgeMatch
+	{
+		static constexpr int WinsToFinish = 10;
+		static constexpr int RoundSeconds = 5 * 60;
+		bool Finished() const { return blue >= WinsToFinish || red >= WinsToFinish; }
+
+		int round = 0;
+		int blue = 0, red = 0;
+		int winner = 0;
+		double remaining = RoundSeconds;
+		double intermission = 0;
+		bool spawning = false;
+	};
+	BridgeMatch bridges;
+	int MapPlayerLimit() const;
+	void PrepareMapRoster();
+	void PrepareBridgeRoster();
+	void AdvanceBridgeRound(float dt);
+	void ResetBridgeRound();
+	bool DiggingBoostEnabled() const;
 
 
 public:

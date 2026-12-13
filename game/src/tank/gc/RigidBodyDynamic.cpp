@@ -260,7 +260,8 @@ void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 	vec2d dir_y(GetDirection().y, -GetDirection().x);
 
 	float vx = _lv * GetDirection();
-	float vy = _lv * dir_y;
+	const float lateralSpeed = _lv * dir_y;
+	float vy = lateralSpeed;
 
 	_lv.Normalize();
 	vec2d dev(_lv * GetDirection(), _lv * dir_y);
@@ -318,6 +319,13 @@ void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 	c.obj1_d   = this;
 
 	vec2d myHalfSize(GetHalfLength(), GetHalfWidth());
+	const auto *vehicle = dynamic_cast<const GC_Vehicle*>(this);
+	const auto *visual = dynamic_cast<const GC_VehicleVisualDummy*>(this);
+	const auto *carrier = vehicle ? vehicle : visual ? visual->GetParentVehicle() : nullptr;
+	const bool assist = bal::tank_wall_assist >= 0.5f && carrier &&
+		!dynamic_cast<const GC_Weap_Ram*>(carrier->GetWeapon());
+	size_t wallContact = _contacts.size();
+	float wallDepth = -1;
 
 	for( ; rit != receive.end(); ++rit )
 	{
@@ -332,7 +340,29 @@ void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 
 //			if( object->parity() != _glob_parity )
 
-			if( object->CollideWithRect(myHalfSize, GetPos(), GetDirection(), c.o, c.n, c.depth) )
+			const bool wall = assist && !object->IsKilled() &&
+				!object->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM) && dynamic_cast<GC_Wall*>(object);
+			bool hit;
+			if( wall )
+			{
+				// Two overlapping rectangles retain the full width and length
+				// while cutting away the outer four corners against walls.
+				const float cut = 4;
+				hit = object->CollideWithRect(myHalfSize - vec2d(cut, 0), GetPos(), GetDirection(), c.o, c.n, c.depth);
+				vec2d point, normal;
+				float depth;
+				if( object->CollideWithRect(myHalfSize - vec2d(0, cut), GetPos(), GetDirection(), point, normal, depth)
+					&& (!hit || depth > c.depth) )
+				{
+					c.o = point;
+					c.n = normal;
+					c.depth = depth;
+					hit = true;
+				}
+			}
+			else
+				hit = object->CollideWithRect(myHalfSize, GetPos(), GetDirection(), c.o, c.n, c.depth);
+			if( hit )
 			{
 #ifndef NDEBUG
 				for( int i = 0; i < 4; ++i )
@@ -350,9 +380,21 @@ void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 				c.obj1_d->AddRef();
 				c.obj2_s->AddRef();
 
+				if( wall && c.depth > wallDepth )
+				{
+					wallContact = _contacts.size();
+					wallDepth = c.depth;
+				}
 				_contacts.push_back(c);
 			}
 		}
+	}
+	if( wallDepth >= 0 )
+	{
+		_contacts[wallContact].assistAtWall = true;
+		const float dryLoss = 0.4f * _Ny * dt * fabsf(dev.y);
+		const float easedSpeed = copysignf(std::max(0.0f, fabsf(lateralSpeed) - dryLoss), lateralSpeed) * expf(-_My * dt);
+		_lv += dir_y * (easedSpeed - vy);
 	}
 }
 
@@ -406,8 +448,16 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 	{
 		auto *first = dynamic_cast<GC_Vehicle*>(contact.obj1_d);
 		auto *second = dynamic_cast<GC_Vehicle*>(contact.obj2_d);
-		if( !first || !second )
+		if( !first )
 			continue;
+
+		if( !second )
+		{
+			// Concrete inherits from GC_Wall, so match the brick type exactly.
+			contact.protectFirstRam = contact.obj2_s->GetType() == GC_Wall::GetTypeStatic()
+				&& dynamic_cast<const GC_Weap_Ram*>(first->GetWeapon());
+			continue;
+		}
 
 		if( dynamic_cast<const GC_Weap_Ram*>(first->GetWeapon()) )
 			contact.firstRam = first;
@@ -456,7 +506,8 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 					}
 					else
 					{
-						it->obj1_d->TakeDamage(a/60 * it->obj1_d->_fragility, it->o, it->obj1_d->GetOwner());
+						if( !it->protectFirstRam )
+							it->obj1_d->TakeDamage(a/60 * it->obj1_d->_fragility, it->o, it->obj1_d->GetOwner());
 						it->obj2_s->TakeDamage(a/60 * it->obj1_d->_percussion, it->o, it->obj1_d->GetOwner());
 					}
 				}
@@ -467,8 +518,11 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 				// phantom may not affect real objects but it may affect other fhantoms
 				vec2d delta_p = it->n * (a + it->depth);
 
+				// Keep the linear impact. A brick broken by the ram has
+				// less leverage to turn the hull than an intact obstacle.
+				const bool brokeBrick = !it->obj2_d && it->protectFirstRam && it->obj2_s->IsKilled();
 				if( !o1 && !o2 || o2 )
-					it->obj1_d->impulse(it->o, delta_p);
+					it->obj1_d->impulse(it->o, delta_p, brokeBrick ? 0.25f : 1.0f);
 
 				if( it->obj2_d && (!o1 && !o2 || o1) ) 
 					it->obj2_d->impulse(it->o, -delta_p);
@@ -500,6 +554,19 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 		}
 	}
 
+	for( Contact &contact : _contacts )
+	{
+		auto &body = *contact.obj1_d;
+		if( !contact.assistAtWall || body.IsKilled() || contact.obj2_s->IsKilled() ) continue;
+		const float intoWall = -(body._external_force * contact.n);
+		if( intoWall > 0 ) body._external_force += contact.n * intoWall;
+
+		// During a turn give the hull a little room to swing. The next step
+		// still checks collisions, including with another wall in a corner.
+		const float normalSpeed = body._lv * contact.n;
+		if( fabsf(body._external_momentum * body._inv_i) > 1 && normalSpeed < 36 )
+			body._lv += contact.n * std::min(550.0f * dt, 36 - normalSpeed);
+	}
 	for( ContactList::iterator it = _contacts.begin(); it != _contacts.end(); ++it )
 	{
 		float nd = (it->total_np + it->total_tp)/60;
@@ -520,10 +587,10 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 	_contacts.clear();
 }
 
-void GC_RigidBodyDynamic::impulse(const vec2d &origin, const vec2d &impulse)
+void GC_RigidBodyDynamic::impulse(const vec2d &origin, const vec2d &impulse, float angularScale)
 {
 	_lv += impulse * _inv_m;
-	_av += ((origin.x-GetPos().x)*impulse.y-(origin.y-GetPos().y)*impulse.x) * _inv_i;
+	_av += ((origin.x-GetPos().x)*impulse.y-(origin.y-GetPos().y)*impulse.x) * _inv_i * angularScale;
 	assert(!_isnan(_av) && _finite(_av));
 }
 

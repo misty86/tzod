@@ -173,6 +173,7 @@ enum enumZOrder
 
 // максимальное число игроков
 #define MAX_PLAYERS     32
+#define DIGGERS_PLAYERS 12
 #define MAX_HUMANS       4
 
 // максимальное число команд в командных играх (включая 0)

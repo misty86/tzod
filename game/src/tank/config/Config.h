@@ -98,6 +98,7 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 
 	// game
 	VAR_BOOL(  g_shownames,         true )
+	VAR_BOOL(  g_tank_heading,      true )
 	VAR_BOOL(  g_showdamage,       false )
 	VAR_BOOL(  g_particles,         true )
 	VAR_BOOL(  g_allow_self_destruct, true )

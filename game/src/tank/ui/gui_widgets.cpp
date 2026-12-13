@@ -137,6 +137,11 @@ void TimeElapsed::OnVisibleChange(bool visible, bool inherited)
 
 void TimeElapsed::OnTimeStep(float dt)
 {
+	if( g_level->bridges.round )
+	{
+		SetText("");
+		return;
+	}
 	if( !g_level->IsEmpty() )
 	{
 		char text[16];

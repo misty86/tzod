@@ -895,7 +895,7 @@ static int luaT_single_use(lua_State *L)
 }
 
 // A square in world coordinates, with extra clearance for moving tanks.
-static bool CanPlaceBlock(const vec2d &center, float half, float clearance)
+static bool CanPlaceBlock(const vec2d &center, float half, float clearance, std::vector<GC_Pickup*> *looseWeapons)
 {
 	if( !(half > 0 && clearance >= 0 && center.x >= half && center.y >= half &&
 		center.x + half <= g_level->_sx && center.y + half <= g_level->_sy) )
@@ -913,7 +913,10 @@ static bool CanPlaceBlock(const vec2d &center, float half, float clearance)
 	{
 		if( item->IsKilled() || item->GetCarrier() || !item->GetVisible() ) continue;
 		const vec2d d = item->GetPos() - center;
-		if( fabsf(d.x) <= half && fabsf(d.y) <= half ) return false;
+		if( fabsf(d.x) > half || fabsf(d.y) > half ) continue;
+		if( !looseWeapons || item->HasRespawnPoint() || !dynamic_cast<GC_Weapon*>(item) )
+			return false;
+		looseWeapons->push_back(item);
 	}
 
 	// Ignore local prediction sprites. Only authoritative bodies block placement.
@@ -928,8 +931,9 @@ static bool CanPlaceBlock(const vec2d &center, float half, float clearance)
 			if( body->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM | GC_FLAG_OBJECT_KILLED) ) continue;
 			vec2d point, normal;
 			float depth;
+			// A stationary crate can drift a few hundredths of a pixel against a wall.
 			if( body->CollideWithRect(vec2d(half, half), center, vec2d(1, 0), point, normal, depth)
-				&& depth > 0.001f ) return false; // touching a neighbouring wall is fine
+				&& depth > 0.1f ) return false;
 		}
 	}
 	return true;
@@ -940,7 +944,21 @@ static int luaT_can_place_block(lua_State *L)
 	const vec2d center((float) luaL_checknumber(L, 1), (float) luaL_checknumber(L, 2));
 	const float side = (float) luaL_checknumber(L, 3);
 	const float clearance = (float) luaL_checknumber(L, 4);
-	lua_pushboolean(L, CanPlaceBlock(center, side * 0.5f, clearance));
+	// Optionally report replaceable weapons, but only if the entire block fits.
+	std::vector<GC_Pickup*> looseWeapons;
+	const bool fits = CanPlaceBlock(center, side * 0.5f, clearance, lua_toboolean(L, 5) ? &looseWeapons : nullptr);
+	lua_pushboolean(L, fits);
+	if( fits && !looseWeapons.empty() )
+	{
+		lua_createtable(L, (int) looseWeapons.size(), 0);
+		int index = 0;
+		for( auto *item : looseWeapons )
+		{
+			luaT_pushobject(L, item);
+			lua_rawseti(L, -2, ++index);
+		}
+		return 2;
+	}
 	return 1;
 }
 

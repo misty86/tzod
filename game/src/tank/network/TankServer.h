@@ -91,6 +91,7 @@ class TankServer
 	void Reject(PeerServer *who, const std::string &reason);
 	void Kick(PeerServer *who, const char *reason);
 	void CheckAllReady();
+	void AssignTeamSkin(PlayerDesc &desc, unsigned short editingId = 0) const;
 	void BeginResync(PeerServer *returning);
 	void CheckResyncComplete();
 	bool IsHostClient(const PeerServer *peer) const;

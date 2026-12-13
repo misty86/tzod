@@ -61,7 +61,7 @@ void ScoreTable::DrawChildren(const DrawingContext *dc, float sx, float sy) cons
 
 
 	char text[256];
-	if( g_conf.sv_timelimit.GetFloat() )
+	if( !g_level->bridges.round && g_conf.sv_timelimit.GetFloat() )
 	{
 		int timeleft = int(g_conf.sv_timelimit.GetFloat() * 60.0f - g_level->_time);
 		if( timeleft > 0 )
@@ -73,7 +73,7 @@ void ScoreTable::DrawChildren(const DrawingContext *dc, float sx, float sy) cons
 		dc->DrawBitmapText(sx + SCORE_LIMITS_LEFT, sy + SCORE_TIMELIMIT_TOP, _font, 0xffffffff, text);
 	}
 
-	if( g_conf.sv_fraglimit.GetInt() )
+	if( !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() )
 	{
 		int scoreleft = g_conf.sv_fraglimit.GetInt() - max_score;
 		if( scoreleft > 0 )
@@ -107,7 +107,7 @@ void ScoreTable::DrawChildren(const DrawingContext *dc, float sx, float sy) cons
 void ScoreTable::OnTimeStep(float dt)
 {
 	bool tab = g_env.envInputs.IsKeyPressed(DIK_TAB);
-	SetVisible(!g_level->IsEmpty() && !g_level->GetEditorMode() && (tab || g_level->_limitHit));
+	SetVisible(!g_level->IsEmpty() && !g_level->GetEditorMode() && (tab || (g_level->_limitHit && !g_level->bridges.round)));
 }
 
 

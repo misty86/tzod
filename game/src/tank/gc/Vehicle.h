@@ -64,7 +64,7 @@ public:
 	virtual void Serialize(SaveFile &f);
 
 protected:
-	void ApplyState(const VehicleState &vs);
+	void ApplyState(const VehicleState &vs, float dt);
 };
 
 // forward declaration
@@ -160,6 +160,7 @@ public:
 	virtual ~GC_VehicleVisualDummy();
 
 	void SetMoveSound(enumSoundTemplate s);
+	GC_Vehicle *GetParentVehicle() const { return GetRawPtr(_parent); }
 
 	// GC_RigidBodyStatic
 	virtual unsigned char GetPassability() const { return 0; } // не является препятствием

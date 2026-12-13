@@ -149,6 +149,10 @@ protected:
 
 	float _backTime;
 	float _stickTime;
+	vec2d _progressOrigin{0, 0};
+	vec2d _escapeDirection{0, 0};
+	float _escapeTime = 0;
+	void RecoverMovement(VehicleState &state, float dt);
 
 	bool _isActive;
 
@@ -162,12 +166,13 @@ protected:
 	void CalcOutstrip(GC_Vehicle *target, float Vp, vec2d &fake);
 
 	void ProcessAction(const AIWEAPSETTINGS *ws);
+	bool SelectDiggersAction(const AIWEAPSETTINGS *ws);
 
 	void SetL1(GC_PlayerAI::aiState_l1 new_state); // переключене состояния l1
 	void SetL2(GC_PlayerAI::aiState_l2 new_state); // переключене состояния l2
 
 	void SelectState(const AIWEAPSETTINGS *ws);
-	void DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws);
+	void DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws, bool digging);
 
 	void SetActive(bool active);
 	bool GetActive() const { return _isActive; }

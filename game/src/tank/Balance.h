@@ -10,6 +10,8 @@
 	/* common multipliers for quick tuning */ \
 	X(base_damage,             50,   "Базовый урон: урон оружия ниже задан долями от него (ракета 1 = 50)") \
 	X(base_health,            100,   "Базовое HP: HP танков ниже задано долями от него (ракеты 0.85 = 85 HP)") \
+	X(diggers_boost,            1,   "Копатели: особое разрушение кирпичей (1 вкл., 0 прежний баланс)") \
+	X(tank_wall_assist,         1,   "Танки: помощь у стен и быстрый поворот (1 вкл., 0 прежнее управление)") \
 	/* vehicle classes (data/scripts/vehicles.lua); applied when a tank appears */ \
 	X(default_health,           4,   "Стандартный танк: HP без оружия, x base_health") \
 	X(heavy_health,             6,   "Тяжёлый танк: HP без оружия, x base_health") \

@@ -6,6 +6,7 @@
 #pragma once
 
 class Level;
+class GC_Player;
 
 class WorldView
 {
@@ -15,7 +16,8 @@ public:
 
 private:
 	// viewers: positions of the players looking at the picture (night mode line of sight), or NULL
-	void RenderInternal(const Level &level, const FRECT &world, const std::vector<vec2d> *viewers) const;
+	void RenderInternal(const Level &level, const FRECT &world, const std::vector<vec2d> *viewers,
+		const GC_Player *cameraPlayer = nullptr) const;
 	bool IsVisibleFrom(const Level &level, const std::vector<vec2d> &viewers, const vec2d &target) const;
 	void DrawBackground(const Level &level, size_t tex) const;
 

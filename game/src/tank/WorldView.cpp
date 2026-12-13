@@ -153,7 +153,7 @@ void WorldView::Render(const Level &level) const
 					g_conf.g_rotcamera.Get() ? pCamera->GetAngle() : 0);
 
 				std::vector<vec2d> viewers(1, GetViewerPos(pCamera, world));
-				RenderInternal(level, world, &viewers);
+				RenderInternal(level, world, &viewers, GetRawPtr(pCamera->GetPlayer()));
 			}
 		}
 	}
@@ -181,7 +181,8 @@ void WorldView::Render(const Level &level) const
 	}
 }
 
-void WorldView::RenderInternal(const Level &level, const FRECT &world, const std::vector<vec2d> *viewers) const
+void WorldView::RenderInternal(const Level &level, const FRECT &world, const std::vector<vec2d> *viewers,
+	const GC_Player *cameraPlayer) const
 {
 	//
 	// draw lights to alpha channel
@@ -272,6 +273,49 @@ void WorldView::RenderInternal(const Level &level, const FRECT &world, const std
 			assert(!object->IsKilled());
 		}
 	}
+
+	if( !viewers ) return;
+	std::vector<MyLine> markers;
+	FOREACH(level.GetList(LIST_vehicles), GC_Vehicle, vehicle)
+	{
+		if( vehicle->IsKilled() || !vehicle->GetVisual() || !vehicle->GetVisual()->GetVisible() ) continue;
+		const auto &hull = *vehicle->GetVisual();
+		const vec2d pos = hull.GetPosPredicted();
+		if( pos.x < world.left - 32 || pos.x > world.right + 32 ||
+			pos.y < world.top - 32 || pos.y > world.bottom + 32 ) continue;
+		if( g_conf.sv_nightmode.Get() && g_conf.g_lightshadows.Get() && !IsVisibleFrom(level, *viewers, pos) ) continue;
+
+		const vec2d forward = hull.GetDirection();
+		const vec2d side(-forward.y, forward.x);
+		const float nose = hull.GetHalfLength();
+		const float lampOffset = hull.GetHalfWidth() * 0.66f;
+		const SpriteColor stop = hull._lv * forward < -5.0f ? 0xffff5252 : 0xffc23930;
+		const bool arrow = g_conf.g_tank_heading.Get() &&
+			dynamic_cast<GC_PlayerLocal*>(vehicle->GetOwner()) &&
+			(!cameraPlayer || cameraPlayer == vehicle->GetOwner());
+		for( float s : {-lampOffset, lampOffset} )
+		{
+			vec2d front = pos + forward * (nose - 2) + side * s;
+			vec2d back = pos - forward * (nose - 2) + side * s;
+			markers.push_back({front - side * 2, front + side * 2, 0xfffff5cd});
+			markers.push_back({front - side * 2 - forward, front + side * 2 - forward, 0xfffff5cd});
+			markers.push_back({back - side * 2, back + side * 2, stop});
+		}
+		if( arrow )
+		{
+			vec2d tip = pos + forward * (nose + 10);
+			vec2d base = tip - forward * 6;
+			for( float offset : {-1.0f, 1.0f} )
+			{
+				const vec2d shadow = forward * offset;
+				markers.push_back({base - side * 5 + shadow, tip + shadow, 0xff191919});
+				markers.push_back({base + side * 5 + shadow, tip + shadow, 0xff191919});
+			}
+			markers.push_back({base - side * 5, tip, 0xffffffff});
+			markers.push_back({base + side * 5, tip, 0xffffffff});
+		}
+	}
+	if( !markers.empty() ) g_render->DrawLines(markers.data(), markers.size());
 }
 
 

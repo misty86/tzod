@@ -167,7 +167,7 @@ void GC_Player::UpdateSkin()
 void GC_Player::SetScore(int score)
 {
 	_score = score;
-	if( g_conf.sv_fraglimit.GetInt() )
+	if( !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() )
 	{
 		if( _score >= g_conf.sv_fraglimit.GetInt() )
 		{
@@ -190,95 +190,95 @@ void GC_Player::TimeStepFixed(float dt)
 
 	if( !GetVehicle() && !_absent )
 	{
+		if( g_level->bridges.round && !g_level->bridges.spawning ) return;
 		_timeRespawn -= dt;
 		if( _timeRespawn <= 0 )
+			SpawnVehicle();
+	}
+}
+
+void GC_Player::SpawnVehicle()
+{
+	assert(!GetVehicle());
+	_timeRespawn = PLAYER_RESPAWNTIME;
+
+	std::vector<GC_SpawnPoint*> points;
+	GC_SpawnPoint *pSpawnPoint;
+
+	GC_SpawnPoint *pBestPoint = NULL; // оптимальная точка
+	float max_dist = -1;
+
+	FOREACH( g_level->GetList(LIST_respawns), GC_SpawnPoint, object )
+	{
+		pSpawnPoint = (GC_SpawnPoint*) object;
+		if( pSpawnPoint->_team && (pSpawnPoint->_team != _team) )
+			continue;
+
+		float dist = -1;
+		FOREACH( g_level->GetList(LIST_vehicles), GC_Vehicle, pVeh )
 		{
-			//
-			// Respawn
-			//
-
-			assert(!GetVehicle());
-			_timeRespawn = PLAYER_RESPAWNTIME;
-
-			std::vector<GC_SpawnPoint*> points;
-			GC_SpawnPoint *pSpawnPoint;
-
-			GC_SpawnPoint *pBestPoint = NULL; // оптимальная точка
-			float max_dist = -1;
-
-			FOREACH( g_level->GetList(LIST_respawns), GC_SpawnPoint, object )
-			{
-				pSpawnPoint = (GC_SpawnPoint*) object;
-				if( pSpawnPoint->_team && (pSpawnPoint->_team != _team) )
-					continue;
-
-				float dist = -1;
-				FOREACH( g_level->GetList(LIST_vehicles), GC_Vehicle, pVeh )
-				{
-					if( pVeh->IsKilled() ) continue;
-					float d = (pVeh->GetPos() - pSpawnPoint->GetPos()).sqr();
-					if( d < dist || dist < 0 ) dist = d;
-				}
-
-				if( dist > 0 && dist < 4*CELL_SIZE*CELL_SIZE )
-				{
-					continue;
-				}
-
-				if( dist < 0 || dist > 400*CELL_SIZE*CELL_SIZE )
-					points.push_back(pSpawnPoint);
-
-				if( dist > max_dist )
-				{
-					max_dist = dist;
-					pBestPoint = pSpawnPoint;
-				}
-			}
-
-			if( !pBestPoint && points.empty() )
-			{
-				char buf[64];
-				wsprintf(buf, g_lang.msg_no_respawns_for_team_x.Get().c_str(), _team);
-				TRACE("player '%s': no respawn point for team %d", _nick.c_str(), _team);
-				static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(buf);
-				return;
-			}
-
-			if( !points.empty() )
-			{
-				pBestPoint = points[g_level->net_rand() % points.size()];
-			}
-
-			fx::FloatingText(pBestPoint->GetPos(), _nick, "font_default");
-
-
-			_vehicle = /*WrapRawPtr*/(new GC_Tank_Light(pBestPoint->GetPos().x, pBestPoint->GetPos().y));
-			GC_Object* found = g_level->FindObject(_vehname);
-			if( found && _vehicle != found )
-			{
-				GetConsole().Printf(1, "object with name \"%s\" already exists", _vehname.c_str());
-			}
-			else
-			{
-				_vehicle->SetName(_vehname.c_str());
-			}
-
-			_vehicle->SetDirection(pBestPoint->GetDirection());
-			_vehicle->GetVisual()->SetDirection(pBestPoint->GetDirection());
-			_vehicle->SetPlayer(WrapRawPtr(this));
-
-			_vehicle->Subscribe(NOTIFY_RIGIDBODY_DESTROY, this, (NOTIFYPROC) &GC_Player::OnVehicleDestroy);
-			_vehicle->Subscribe(NOTIFY_OBJECT_KILL, this, (NOTIFYPROC) &GC_Player::OnVehicleKill);
-
-			_vehicle->ResetClass();
-
-			UpdateSkin();
-			OnRespawn();
-			if( !_scriptOnRespawn.empty() )
-			{
-				script_exec(g_env.L, _scriptOnRespawn.c_str());
-			}
+			if( pVeh->IsKilled() ) continue;
+			float d = (pVeh->GetPos() - pSpawnPoint->GetPos()).sqr();
+			if( d < dist || dist < 0 ) dist = d;
 		}
+
+		if( dist > 0 && dist < 4*CELL_SIZE*CELL_SIZE )
+		{
+			continue;
+		}
+
+		if( dist < 0 || dist > 400*CELL_SIZE*CELL_SIZE )
+			points.push_back(pSpawnPoint);
+
+		if( dist > max_dist )
+		{
+			max_dist = dist;
+			pBestPoint = pSpawnPoint;
+		}
+	}
+
+	if( !pBestPoint && points.empty() )
+	{
+		char buf[64];
+		wsprintf(buf, g_lang.msg_no_respawns_for_team_x.Get().c_str(), _team);
+		TRACE("player '%s': no respawn point for team %d", _nick.c_str(), _team);
+		static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->WriteLine(buf);
+		return;
+	}
+
+	if( !points.empty() )
+	{
+		pBestPoint = points[g_level->net_rand() % points.size()];
+	}
+
+	fx::FloatingText(pBestPoint->GetPos(), _nick, "font_default");
+
+
+	_vehicle = /*WrapRawPtr*/(new GC_Tank_Light(pBestPoint->GetPos().x, pBestPoint->GetPos().y));
+	GC_Object* found = g_level->FindObject(_vehname);
+	if( found && _vehicle != found )
+	{
+		GetConsole().Printf(1, "object with name \"%s\" already exists", _vehname.c_str());
+	}
+	else
+	{
+		_vehicle->SetName(_vehname.c_str());
+	}
+
+	_vehicle->SetDirection(pBestPoint->GetDirection());
+	_vehicle->GetVisual()->SetDirection(pBestPoint->GetDirection());
+	_vehicle->SetPlayer(WrapRawPtr(this));
+
+	_vehicle->Subscribe(NOTIFY_RIGIDBODY_DESTROY, this, (NOTIFYPROC) &GC_Player::OnVehicleDestroy);
+	_vehicle->Subscribe(NOTIFY_OBJECT_KILL, this, (NOTIFYPROC) &GC_Player::OnVehicleKill);
+
+	_vehicle->ResetClass();
+
+	UpdateSkin();
+	OnRespawn();
+	if( !_scriptOnRespawn.empty() )
+	{
+		script_exec(g_env.L, _scriptOnRespawn.c_str());
 	}
 }
 
@@ -763,6 +763,7 @@ void GC_PlayerLocal::ReadControllerStateAndStepPredicted(VehicleState &vs, float
 	cp.fromvs(vs);
 	cp.tovs(vs1);
 	_stateHistory.push_back(vs1);
+	if( g_level->bridges.intermission > 0 ) return;
 
 	if( GetVehicle() )
 	{

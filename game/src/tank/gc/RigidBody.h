@@ -139,7 +139,8 @@ public:
 #define GC_FLAG_WALL_CORNER_4 (GC_FLAG_RBSTATIC_ << 3) //  3-----2
 #define GC_FLAG_WALL_STYLE_BIT_0  (GC_FLAG_RBSTATIC_ << 4)
 #define GC_FLAG_WALL_STYLE_BIT_1  (GC_FLAG_RBSTATIC_ << 5)
-#define GC_FLAG_WALL_             (GC_FLAG_RBSTATIC_ << 6)
+#define GC_FLAG_WALL_BURNING      (GC_FLAG_RBSTATIC_ << 6)
+#define GC_FLAG_WALL_             (GC_FLAG_RBSTATIC_ << 7)
 
 #define GC_FLAG_WALL_CORNER_ALL   (GC_FLAG_WALL_CORNER_1\
                                   |GC_FLAG_WALL_CORNER_2\

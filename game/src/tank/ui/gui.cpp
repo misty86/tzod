@@ -30,10 +30,58 @@
 #include "fs/MapFile.h"
 #include "gc/Player.h"
 #include "gc/ai.h"
+#include "TeamSkins.h"
+#include "network/TankClient.h"
 
 
 namespace UI
 {
+
+static void CollectLocalSkins(TeamSkins &skins, ConfVarTable *editing)
+{
+	for( auto *list : {&g_conf.dm_players, &g_conf.dm_bots} )
+	{
+		for( size_t i = 0; i < list->GetSize(); ++i )
+		{
+			auto *row = list->GetAt(i)->AsTable();
+			if( row == editing ) continue;
+			ConfPlayerBase player(row);
+			const int team = player.team.GetInt();
+			if( team <= 0 || team >= MAX_TEAMS ) continue;
+			const auto skin = skins.Reserve(team, player.skin.Get());
+			// Reconcile previously saved rosters before displaying either list.
+			if( !editing && skin != player.skin.Get() ) player.skin.Set(skin);
+		}
+	}
+}
+
+static void FillSkinList(Window *parent, ConfPlayerBase &info, int team,
+	ListAdapter<ListDataSourceDefault, ComboBox> *combo)
+{
+	TeamSkins skins;
+	if( dynamic_cast<NewGameDlg*>(parent) )
+		CollectLocalSkins(skins, info->GetRoot());
+	else if( g_client )
+	{
+		FOREACH(g_level->GetList(LIST_players), GC_Player, player)
+		{
+			if( player->IsKilled() ) continue;
+			if( info->GetRoot() == g_conf.cl_playerinfo->GetRoot() && dynamic_cast<GC_PlayerLocal*>(player) )
+				continue;
+			skins.Reserve(player->GetTeam(), player->GetSkin());
+		}
+	}
+
+	auto *list = combo->GetData();
+	const string_t selected = combo->GetCurSel() < 0 ? info.skin.Get() : list->GetItemText(combo->GetCurSel(), 0);
+	combo->SetCurSel(-1);
+	list->DeleteAllItems();
+	for( const auto &name : skins.Choices(team) )
+		list->AddItem(name);
+	if( list->GetItemCount() )
+		combo->SetCurSel(std::max(0, list->FindItem(selected)));
+	combo->GetList()->AlignHeightToContent();
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -162,6 +210,8 @@ NewGameDlg::NewGameDlg(Window *parent)
 	}
 
 	// call this after creation of buttons
+	TeamSkins skins;
+	CollectLocalSkins(skins, nullptr);
 	RefreshPlayersList();
 	RefreshBotsList();
 }
@@ -362,6 +412,12 @@ void NewGameDlg::OnOK()
 	try
 	{
 		g_level->init_newdm(g_fs->Open(path)->QueryStream(), rand());
+		if( g_conf.dm_players.GetSize() > (size_t)g_level->MapPlayerLimit() )
+		{
+			script_exec(g_env.L, "reset()");
+			MessageBox(g_env.hMainWnd, g_lang.net_msg_server_full.Get().c_str(), TXT_VERSION, MB_OK|MB_ICONINFORMATION);
+			return;
+		}
 	}
 	catch( const std::exception &e )
 	{
@@ -395,6 +451,7 @@ void NewGameDlg::OnOK()
 		bot->SetLevel(p.level.GetInt());
 	}
 
+	g_level->PrepareMapRoster();
 	Close(_resultOK);
 }
 
@@ -473,21 +530,6 @@ EditPlayerDlg::EditPlayerDlg(Window *parent, ConfVarTable *info)
 	_skins->Move(x2, y -= 1);
 	_skins->Resize(200);
 	_skins->eventChangeCurSel.bind( &EditPlayerDlg::OnChangeSkin, this );
-	std::vector<string_t> names;
-	g_texman->GetTextureNames(names, "skin/", true);
-	for( size_t i = 0; i < names.size(); ++i )
-	{
-		int index = _skins->GetData()->AddItem(names[i]);
-		if( names[i] == _info.skin.Get() )
-		{
-			_skins->SetCurSel(index);
-		}
-	}
-	if( -1 == _skins->GetCurSel() )
-	{
-		_skins->SetCurSel(0);
-	}
-	_skins->GetList()->AlignHeightToContent();
 
 
 	//
@@ -540,6 +582,8 @@ EditPlayerDlg::EditPlayerDlg(Window *parent, ConfVarTable *info)
 		_teams->SetCurSel(0);
 	}
 	_teams->GetList()->AlignHeightToContent();
+	_teams->eventChangeCurSel.bind(&EditPlayerDlg::RefreshSkins, this);
+	RefreshSkins(_teams->GetCurSel());
 
 
 
@@ -577,8 +621,14 @@ EditPlayerDlg::EditPlayerDlg(Window *parent, ConfVarTable *info)
 	Button::Create(this, g_lang.common_cancel.Get(), 280, 190)->eventClick.bind(&EditPlayerDlg::OnCancel, this);
 }
 
+void EditPlayerDlg::RefreshSkins(int team)
+{
+	FillSkinList(GetParent(), _info, team < 0 ? _teams->GetCurSel() : team, _skins);
+}
+
 void EditPlayerDlg::OnOK()
 {
+	if( _skins->GetCurSel() < 0 ) return;
 	_info.nick.Set(_name->GetText());
 	_info.skin.Set(_skins->GetData()->GetItemText(_skins->GetCurSel(), 0) );
 	_info.platform_class.Set(_classes->GetData()->GetItemText(_classes->GetCurSel(), 0) );
@@ -653,21 +703,6 @@ EditBotDlg::EditBotDlg(Window *parent, ConfVarTable *info)
 	_skins->Move(x2, y -= 1);
 	_skins->Resize(200);
 	_skins->eventChangeCurSel.bind( &EditBotDlg::OnChangeSkin, this );
-	std::vector<string_t> names;
-	g_texman->GetTextureNames(names, "skin/", true);
-	for( size_t i = 0; i < names.size(); ++i )
-	{
-		int index = _skins->GetData()->AddItem(names[i]);
-		if( names[i] == _info.skin.Get() )
-		{
-			_skins->SetCurSel(index);
-		}
-	}
-	if( -1 == _skins->GetCurSel() )
-	{
-		_skins->SetCurSel(0);
-	}
-	_skins->GetList()->AlignHeightToContent();
 
 
 	//
@@ -718,6 +753,8 @@ EditBotDlg::EditBotDlg(Window *parent, ConfVarTable *info)
 		_teams->SetCurSel(0);
 	}
 	_teams->GetList()->AlignHeightToContent();
+	_teams->eventChangeCurSel.bind(&EditBotDlg::RefreshSkins, this);
+	RefreshSkins(_teams->GetCurSel());
 
 
 	//
@@ -752,8 +789,14 @@ EditBotDlg::EditBotDlg(Window *parent, ConfVarTable *info)
 	Button::Create(this, g_lang.common_cancel.Get(), 280, 190)->eventClick.bind(&EditBotDlg::OnCancel, this);
 }
 
+void EditBotDlg::RefreshSkins(int team)
+{
+	FillSkinList(GetParent(), _info, team < 0 ? _teams->GetCurSel() : team, _skins);
+}
+
 void EditBotDlg::OnOK()
 {
+	if( _skins->GetCurSel() < 0 ) return;
 	_info.nick.Set(_name->GetText());
 	_info.skin.Set(_skins->GetData()->GetItemText(_skins->GetCurSel(), 0) );
 	_info.platform_class.Set(_classes->GetData()->GetItemText(_classes->GetCurSel(), 0));

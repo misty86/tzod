@@ -16,6 +16,9 @@
 #include "LobbyClient.h"
 
 #include "functions.h"
+#include "Level.h"
+#include "TeamSkins.h"
+#include "video/RenderBase.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -107,6 +110,11 @@ TankServer::TankServer(const GameInfo &info, const SafePtr<LobbyClient> &announc
 		BalanceEntry e = { vars[i].name, *vars[i].value };
 		_balance.push_back(e);
 	}
+	// The simulation must use the same screen on all clients and in replays.
+	const int w = g_render->GetWidth() > 0 ? g_render->GetWidth() : g_conf.r_width.GetInt();
+	const int h = g_render->GetHeight() > 0 ? g_render->GetHeight() : g_conf.r_height.GetInt();
+	_balance.push_back({"bot_view_width", static_cast<float>(w)});
+	_balance.push_back({"bot_view_height", static_cast<float>(h)});
 
 	if( _announcer )
 	{
@@ -611,15 +619,40 @@ void TankServer::CheckAllReady()
 	}
 }
 
+// Resolve simultaneous selections on the host before broadcasting them.
+void TankServer::AssignTeamSkin(PlayerDesc &desc, unsigned short editingId) const
+{
+	if( desc.team >= MAX_TEAMS ) desc.team = 0;
+	if( !desc.team ) return;
+	TeamSkins skins;
+	for( const auto &post : _players )
+	{
+		if( post.first == CL_POST_PLAYERINFO )
+		{
+			const auto &player = post.second.Value<PlayerDescEx>();
+			if( player.id != editingId ) skins.Reserve(player.pd.team, player.pd.skin);
+		}
+		else if( post.first == CL_POST_ADDBOT )
+		{
+			const auto &bot = post.second.Value<BotDesc>();
+			skins.Reserve(bot.pd.team, bot.pd.skin);
+		}
+	}
+	desc.skin = skins.Reserve(desc.team, desc.skin);
+}
+
 void TankServer::SvAddBot(Peer *from, int task, const Variant &arg)
 {
 	PeerServer *who = static_cast<PeerServer *>(from);
 	if( _gameStarted || !who->descValid )
 		return; // a bot added in the middle of the game would appear at different frames on different peers
+	if( _players.size() >= (size_t)g_level->MapPlayerLimit() )
+		return;
 
 	Variant bot(arg);
 	BotDesc &bd = bot.Value<BotDesc>();
 	SanitizePlayerDesc(bd.pd);
+	AssignTeamSkin(bd.pd);
 	TRACE("sv: bot '%s' added by %u", bd.pd.nick.c_str(), who->id);
 	PostType post(CL_POST_ADDBOT, bot);
 	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
@@ -638,6 +671,8 @@ void TankServer::SvPlayerInfo(Peer *from, int task, const Variant &arg)
 
 	PlayerDesc desc = arg.Value<PlayerDesc>();
 	SanitizePlayerDesc(desc);
+	if( !_gameStarted )
+		AssignTeamSkin(desc, who->id);
 
 	if( !who->descValid )
 	{
@@ -669,6 +704,11 @@ void TankServer::SvPlayerInfo(Peer *from, int task, const Variant &arg)
 			return;
 		}
 
+		if( _connectedCount >= g_level->MapPlayerLimit() )
+		{
+			Reject(who, g_lang.net_msg_server_full.Get());
+			return;
+		}
 		who->desc = desc;
 
 		//

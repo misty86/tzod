@@ -170,7 +170,7 @@ void GC_VehicleVisualDummy::TimeStepFixed(float dt)
 	GC_VehicleBase::TimeStepFixed( dt );
 	assert(!IsKilled());
 
-	ApplyState(_parent->GetPredictedState());
+	ApplyState(_parent->GetPredictedState(), dt);
 
 
 	//
@@ -332,8 +332,10 @@ void GC_VehicleBase::Serialize(SaveFile &f)
 	f.Serialize(_maxLinSpeed);
 }
 
-void GC_VehicleBase::ApplyState(const VehicleState &vs)
+void GC_VehicleBase::ApplyState(const VehicleState &vs, float dt)
 {
+	const bool responsiveTurn = bal::tank_wall_assist >= 0.5f;
+	const float turnPower = (responsiveTurn ? 1.25f : 1.0f) * _rotatePower / _inv_i;
 	//
 	// adjust speed
 	//
@@ -352,16 +354,18 @@ void GC_VehicleBase::ApplyState(const VehicleState &vs)
 	if( vs._bExplicitBody )
 	{
 		if( Vec2dCross(GetDirection(), vec2d(vs._fBodyAngle - GetSpinup())) < 0 && -_av < _maxRotSpeed )
-			ApplyMomentum( -_rotatePower / _inv_i );
+			ApplyMomentum(-turnPower);
 		else if( _av < _maxRotSpeed )
-			ApplyMomentum( _rotatePower / _inv_i );
+			ApplyMomentum(turnPower);
 	}
 	else
 	{
 		if( vs._bState_RotateLeft && -_av < _maxRotSpeed )
-			ApplyMomentum( -_rotatePower / _inv_i );
+			ApplyMomentum(-turnPower);
 		else if( vs._bState_RotateRight && _av < _maxRotSpeed )
-			ApplyMomentum(  _rotatePower / _inv_i );
+			ApplyMomentum(turnPower);
+		else if( responsiveTurn && !vs._bState_RotateLeft && !vs._bState_RotateRight )
+			_av *= expf(-12.0f * dt);
 	}
 }
 
@@ -721,7 +725,7 @@ void GC_Vehicle::TimeStepFixed(float dt)
 	}
 
 
-	ApplyState(_stateReal);
+	ApplyState(_stateReal, dt);
 
 
 	//

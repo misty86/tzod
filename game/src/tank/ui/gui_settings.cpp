@@ -85,6 +85,10 @@ SettingsDlg::SettingsDlg(Window *parent)
 	_showNames->SetCheck(g_conf.g_shownames.Get());
 	y += _showNames->GetHeight();
 
+	_tankHeading = CheckBox::Create(this, x, y, g_lang.settings_tank_heading.Get());
+	_tankHeading->SetCheck(g_conf.g_tank_heading.Get());
+	y += _tankHeading->GetHeight();
+
 	_askDisplaySettings = CheckBox::Create(this, x, y, g_lang.settings_ask_for_display_mode.Get());
 	_askDisplaySettings->SetCheck(g_conf.r_askformode.Get());
 	y += _askDisplaySettings->GetHeight();
@@ -184,6 +188,7 @@ void SettingsDlg::OnOK()
 	g_conf.g_particles.Set(_particles->GetCheck());
 	g_conf.g_showdamage.Set(_showDamage->GetCheck());
 	g_conf.g_shownames.Set(_showNames->GetCheck());
+	g_conf.g_tank_heading.Set(_tankHeading->GetCheck());
 	g_conf.r_askformode.Set(_askDisplaySettings->GetCheck());
 	g_conf.g_allow_self_destruct.Set(_allowSelfDestruct->GetCheck());
 

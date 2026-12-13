@@ -188,6 +188,12 @@ void Level::Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsign
 			}
 		}
 
+		if( FindObject("four_bridges") )
+		{
+			f.Serialize(bridges);
+			_limitHit = bridges.Finished();
+		}
+
 		// the lights and sounds were not saved; they are made after everything is loaded
 		for( size_t i = 0; i < loaded.size(); ++i )
 		{
@@ -373,6 +379,8 @@ void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
 		}
 	}
 
+
+	if( FindObject("four_bridges") ) f.Serialize(bridges);
 
 	//
 	// write lua user environment

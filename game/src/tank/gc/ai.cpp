@@ -22,6 +22,10 @@
 #include "Weapons.h"
 
 #include "Camera.h"
+#include "indicators.h"
+#include "network/TankClient.h"
+#include "video/RenderBase.h"
+#include "config/Config.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Catmull-Rom interpolation
@@ -44,6 +48,32 @@ static void CatmullRom( const vec2d &p1, const vec2d &p2, const vec2d &p3, const
 ///////////////////////////////////////////////////////////////////////////////
 
 JobManager<GC_PlayerAI> GC_PlayerAI::_jobManager;
+
+static constexpr float BOT_VIEW_SCALE = 1.5f;
+
+// 1.5 viewports centred on the bot. Split screen uses one player's world
+// extent. Network peers must never consult their local renderer here.
+static bool InBotView(const vec2d &origin, const vec2d &point)
+{
+	const vec2d d = point - origin;
+	constexpr float halfExtent = BOT_VIEW_SCALE / 2;
+	if( g_client )
+		return fabsf(d.x) < g_client->botViewWidth * halfExtent && fabsf(d.y) < g_client->botViewHeight * halfExtent;
+
+	FOREACH(g_level->GetList(LIST_cameras), GC_Camera, camera)
+	{
+		if( camera->IsKilled() ) continue;
+		RECT screen;
+		camera->GetScreen(screen);
+		if( WIDTH(screen) <= 0 || HEIGHT(screen) <= 0 ) break;
+		return fabsf(d.x) * camera->GetZoom() < WIDTH(screen) * halfExtent &&
+		       fabsf(d.y) * camera->GetZoom() < HEIGHT(screen) * halfExtent;
+	}
+	// Minimized windows can report a zero client area.
+	const int w = g_render->GetWidth() > 0 ? g_render->GetWidth() : g_conf.r_width.GetInt();
+	const int h = g_render->GetHeight() > 0 ? g_render->GetHeight() : g_conf.r_height.GetInt();
+	return fabsf(d.x) < w * halfExtent && fabsf(d.y) < h * halfExtent;
+}
 
 IMPLEMENT_SELF_REGISTRATION(GC_PlayerAI)
 {
@@ -147,12 +177,18 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 	}};
 	_attackList.remove_if(&helper::whether);
 
+	// Target selection is staggered, but losing sight takes effect every tick.
+	// The current path can still lead us to the last known position.
+	if( _target && !_target->IsKilled() && !InBotView(GetVehicle()->GetPos(), _target->GetPos()) )
+		FreeTarget();
 
 	if( _pickupCurrent )
 	{
-		if( _pickupCurrent->IsKilled() || !_pickupCurrent->GetVisible() )
+		if( _pickupCurrent->IsKilled() || _pickupCurrent->GetCarrier() || !_pickupCurrent->GetVisible() ||
+			!InBotView(GetVehicle()->GetPos(), _pickupCurrent->GetPos()) )
 		{
 			_pickupCurrent = NULL;
+			if( _aiState_l2 == L2_PICKUP ) ClearPath();
 		}
 		else if( (_pickupCurrent->GetPos() - GetVehicle()->GetPos()).sqr() <
 		          _pickupCurrent->GetRadius() * _pickupCurrent->GetRadius() )
@@ -162,15 +198,24 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 	}
 
 	// получение настроек оружия
-	AIWEAPSETTINGS weapSettings;
+	AIWEAPSETTINGS weapSettings = {};
 	if( GetVehicle()->GetWeapon() )
 		GetVehicle()->GetWeapon()->SetupAI(&weapSettings);
 
-//	return;
+	const bool diggers = g_level->FindObject("diggers_spawn") != nullptr;
+	const bool digging = diggers && dynamic_cast<GC_Weap_Ram*>(GetVehicle()->GetWeapon());
+	if( digging )
+	{
+		_escapeTime = 0;
+		weapSettings.fDistanceMultipler = 1.2f;
+	}
 
 	// принятие решения
-	if( _jobManager.TakeJob(this) )
-		SelectState(&weapSettings);
+	if( _jobManager.TakeJob(this) && _isActive && _escapeTime <= 0 )
+	{
+		if( (!diggers && !g_level->bridges.round) || !SelectDiggersAction(&weapSettings) )
+			SelectState(&weapSettings);
+	}
 
 
 	// установка _currentOffset для понижения меткости стрельбы
@@ -208,17 +253,22 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 	}
 
 	// исполнение принятого решения
-	DoState(&vs, &weapSettings);
+	DoState(&vs, &weapSettings, digging);
 	
 	_backTime -= dt;
 
-	if( (vs._bState_MoveForward || vs._bState_MoveBack) &&
+	if( _isActive && !digging )
+		RecoverMovement(vs, dt);
+	else if( digging && (vs._bState_MoveForward || vs._bState_MoveBack) &&
 	    GetVehicle()->_lv.len() < GetVehicle()->GetMaxSpeed() * 0.1f )
 	{
 		_stickTime += dt;
-		if( _stickTime > 0.6f )
+		if( _stickTime > 0.3f && _backTime <= 0 )
 		{
-			_backTime = g_level->net_frand(0.5f);
+			// A ram pressed against a wall or another tank needs a fresh run-up.
+			_backTime = 0.4f;
+			_stickTime = 0;
+			ClearPath();
 		}
 	}
 	else
@@ -250,6 +300,69 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 	if( GetVehicle() ) // vehicle might be killed in its time step
 	{
 		GetVehicle()->GetVisual()->SyncWithParent(); // FIXME: cat tracks
+	}
+}
+
+void GC_PlayerAI::RecoverMovement(VehicleState &state, float dt)
+{
+	auto tank = GetVehicle();
+	const vec2d pos = tank->GetPos();
+	const vec2d facing = tank->GetDirection();
+	if( _escapeTime <= 0 )
+	{
+		// Watch displacement, including failed turns and back-and-forth motion.
+		// Allow a stationary bot to fight or clear a destructible obstacle.
+		// In a narrow pocket the path finder can reject the start cell itself.
+		// An empty path therefore still needs the same recovery timer.
+		if( state._bState_Fire || (pos - _progressOrigin).sqr() >= CELL_SIZE*CELL_SIZE )
+		{
+			_progressOrigin = pos;
+			_stickTime = 0;
+			return;
+		}
+		_stickTime += dt;
+		if( _stickTime < 1.4f ) return;
+
+		// Probe the centre and both tracks. Favour a clear way out that needs
+		// little turning, including backing straight out of a narrow entrance.
+		float best = -FLT_MAX;
+		for( int i = 0; i < 12; ++i )
+		{
+			const vec2d dir = Vec2dAddDirection(facing, vec2d(i * PI2 / 12));
+			const vec2d side(-dir.y, dir.x);
+			float freeDistance = 6 * CELL_SIZE;
+			for( int track = -1; track <= 1; ++track )
+			{
+				const vec2d start = pos + side * (track * tank->GetHalfWidth());
+				vec2d hit;
+				if( g_level->TraceNearest(g_level->grid_rigid_s, tank, start, dir * freeDistance, &hit) )
+					freeDistance = std::min(freeDistance, (hit - start).len());
+				if( freeDistance < tank->GetHalfWidth() ) break;
+			}
+			const float score = freeDistance + CELL_SIZE * fabsf(dir * facing);
+			if( score > best )
+			{
+				best = score;
+				_escapeDirection = dir;
+				// Back far enough to clear the mouth of a narrow passage.
+				_escapeTime = std::min(1.1f, std::max(0.45f, freeDistance / tank->GetMaxSpeed()));
+			}
+		}
+		ClearPath();
+		_stickTime = 0;
+	}
+
+	const bool reverse = facing * _escapeDirection < 0;
+	const vec2d heading = reverse ? -_escapeDirection : _escapeDirection;
+	state._bExplicitBody = facing * heading < 0.999f;
+	state._fBodyAngle = heading.Angle();
+	state._bState_MoveForward = !reverse && facing * heading > 0.45f;
+	state._bState_MoveBack = reverse && facing * heading > 0.45f;
+	_escapeTime -= dt;
+	if( _escapeTime <= 0 )
+	{
+		_progressOrigin = _arrivalPoint = pos;
+		_backTime = 0;
 	}
 }
 
@@ -611,7 +724,7 @@ void GC_PlayerAI::TowerTo(VehicleState *pState, const vec2d &x, bool bFire, cons
 	assert(GetVehicle()->GetWeapon());
 
 	vec2d tmp = x - GetVehicle()->GetPos();
-	if( tmp.x && tmp.y )
+	if( tmp.sqr() > 0 )
 	{
 		tmp.Normalize();
 		tmp = Vec2dAddDirection(tmp, vec2d(_currentOffset));
@@ -675,10 +788,11 @@ bool GC_PlayerAI::FindTarget(/*out*/ AIITEMINFO &info, const AIWEAPSETTINGS *ws)
 			continue;
 		}
 
-		if( !object->IsKilled() && object != GetVehicle() )
+		if( !object->IsKilled() && object != GetVehicle() &&
+			InBotView(GetVehicle()->GetPos(), object->GetPos()) )
 		{
-			if( (GetVehicle()->GetPos() - object->GetPos()).sqr() <
-				(AI_MAX_SIGHT * CELL_SIZE) * (AI_MAX_SIGHT * CELL_SIZE) )
+			constexpr float sight = AI_MAX_SIGHT * CELL_SIZE * BOT_VIEW_SCALE;
+			if( (GetVehicle()->GetPos() - object->GetPos()).sqr() < sight * sight )
 			{
 				GC_RigidBodyStatic *pObstacle = static_cast<GC_RigidBodyStatic*>(
 					g_level->TraceNearest(g_level->grid_rigid_s, GetVehicle(),
@@ -743,7 +857,8 @@ bool GC_PlayerAI::FindItem(/*out*/ AIITEMINFO &info, const AIWEAPSETTINGS *ws)
 				continue;
 			}
 
-			if( (GetVehicle()->GetPos() - pItem->GetPos()).sqr() <
+			if( InBotView(GetVehicle()->GetPos(), pItem->GetPos()) &&
+				(GetVehicle()->GetPos() - pItem->GetPos()).sqr() <
 				(AI_MAX_SIGHT * CELL_SIZE) * (AI_MAX_SIGHT * CELL_SIZE) )
 			{
 				applicants.push_back(pItem);
@@ -946,6 +1061,131 @@ void GC_PlayerAI::ProcessAction(const AIWEAPSETTINGS *ws)
 	}
 }
 
+// On Kopateli the nearest enemy may be several tunnels away. Rank goals in
+// cells first, then run the path finder until a reachable goal is found.
+bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
+{
+	struct Goal
+	{
+		float cost;
+		GC_Actor *actor;
+	};
+	std::vector<Goal> goals;
+	auto *tank = GetVehicle();
+	auto *weapon = tank->GetWeapon();
+	const bool ram = dynamic_cast<GC_Weap_Ram*>(weapon) != nullptr;
+	const vec2d pos = tank->GetPos();
+	float nearestEnemy = FLT_MAX;
+	if( weapon )
+	{
+		FOREACH(g_level->GetList(LIST_vehicles), GC_Vehicle, other)
+		{
+			if( other == tank || other->IsKilled() || !other->GetOwner() ||
+				(GetTeam() && other->GetOwner()->GetTeam() == GetTeam()) ) continue;
+			if( !InBotView(pos, other->GetPos()) ) continue;
+
+			// Prefer a nearby finish and avoid switching between similar targets.
+			float cost = (other->GetPos() - pos).len() / CELL_SIZE;
+			nearestEnemy = std::min(nearestEnemy, cost);
+			cost -= 5 * (1 - other->GetHealth() / other->GetHealthMax());
+			if( other == GetRawPtr(_target) ) cost -= 3;
+			goals.push_back({cost, other});
+		}
+	}
+
+	FOREACH(g_level->GetList(LIST_pickups), GC_Pickup, item)
+	{
+		if( item->IsKilled() || item->GetCarrier() || !item->GetVisible() ) continue;
+		const float distance = (item->GetPos() - pos).len() / CELL_SIZE;
+		if( distance > AI_MAX_SIGHT || !InBotView(pos, item->GetPos()) ) continue;
+		float cost = distance;
+		if( !weapon )
+		{
+			if( !dynamic_cast<GC_Weapon*>(item) ) continue;
+			if( dynamic_cast<GC_Weap_Ram*>(item) ) cost -= 3;
+			if( g_level->bridges.round )
+			{
+				// Let each bot take the weapon in its lane. A teammate's
+				// choice is still available if it is the only one reachable.
+				if( distance > 0.1f )
+					cost += 2.5f * (1 - tank->GetDirection() * (item->GetPos()-pos) / (distance*CELL_SIZE));
+				FOREACH(g_level->GetList(LIST_players), GC_Player, player)
+				{
+					if( player == this || player->IsKilled() || player->GetTeam() != GetTeam() ) continue;
+					auto ally = dynamic_cast<GC_PlayerAI*>(player);
+					if( ally && GetRawPtr(ally->_pickupCurrent) == item )
+					{
+						cost += 6;
+						break;
+					}
+				}
+			}
+		}
+		else if( dynamic_cast<GC_pu_Health*>(item) && tank->GetHealth() < 0.65f * tank->GetHealthMax() )
+			cost -= 5;
+		else if( dynamic_cast<GC_pu_Booster*>(item) && !weapon->GetAdvanced() && distance <= 8 )
+			cost += 3;
+		else if( ram && !weapon->GetAdvanced() && distance <= 4 && nearestEnemy > 5 && nearestEnemy < 16 &&
+			dynamic_cast<GC_Weapon*>(item) && !dynamic_cast<GC_Weap_Ram*>(item) )
+			cost += item->GetType() == _favoriteWeaponType ? 0 : 3;
+		else if( !ram && nearestEnemy > 16 && dynamic_cast<GC_Weap_Ram*>(item) )
+			cost += 6;
+		else
+			continue;
+		if( item == GetRawPtr(_pickupCurrent) ) cost -= 2;
+		goals.push_back({cost, item});
+	}
+
+	std::stable_sort(goals.begin(), goals.end(), [](const Goal &a, const Goal &b) { return a.cost < b.cost; });
+	const float mapSpan = (g_level->_sx + g_level->_sy) / CELL_SIZE;
+	const float budget = weapon ? mapSpan * ws->fDistanceMultipler : AI_MAX_DEPTH;
+	for( const Goal &goal : goals )
+	{
+		const vec2d dest = goal.actor->GetPos();
+		auto *item = dynamic_cast<GC_Pickup*>(goal.actor);
+		const bool sameGoal = item ? item == GetRawPtr(_pickupCurrent) : goal.actor == GetRawPtr(_target);
+		if( sameGoal && !_path.empty() && (_path.back().coord - dest).sqr() < CELL_SIZE*CELL_SIZE )
+			return true;
+
+		if( CreatePath(dest.x, dest.y, budget, false, ws) < 0 ) continue;
+		if( !ram ) SmoothPath();
+		_pickupCurrent = WrapRawPtr(item);
+		if( item )
+			FreeTarget();
+		else
+			LockTarget(WrapRawPtr(static_cast<GC_RigidBodyStatic*>(goal.actor)));
+		SetL2(item ? L2_PICKUP : L2_ATTACK);
+		SetL1(L1_NONE);
+		return true;
+	}
+
+	// Patrol between known bases when the bridges are quiet. Keep following
+	// a planned route until a visible enemy or pickup takes priority.
+	if( g_level->bridges.round )
+	{
+		FreeTarget();
+		_pickupCurrent = nullptr;
+		SetL2(L2_PATH_SELECT);
+		if( !_path.empty() && _aiState_l1 == L1_NONE ) return true;
+		std::vector<vec2d> destinations;
+		const float halfMap = g_level->_sx * 0.5f;
+		FOREACH(g_level->GetList(LIST_respawns), GC_SpawnPoint, spawn)
+			if( !spawn->IsKilled() && (spawn->GetPos()-pos).sqr() > halfMap*halfMap )
+				destinations.push_back(spawn->GetPos());
+		if( !destinations.empty() )
+		{
+			const vec2d dest = destinations[g_level->net_rand() % destinations.size()];
+			if( CreatePath(dest.x, dest.y, std::max(mapSpan, budget), false, ws) >= 0 )
+			{
+				SmoothPath();
+				SetL1(L1_NONE);
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool GC_PlayerAI::March(float x, float y)
 {
 	if( GetVehicle() )
@@ -1062,7 +1302,7 @@ void GC_PlayerAI::SetActive(bool active)
 }
 
 // Исполнение принятого решения
-void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
+void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws, bool digging)
 {
 	if( L1_NONE != _aiState_l1 )
 		return; // ожидание реакции на сообщение
@@ -1106,7 +1346,9 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 //		GC_Camera::GetWorldMousePos(currentPos);
 		std::list<PathNode>::const_iterator currentNodeIt = FindNearPathNode(currentPos, &currentProj, &offset);
 
-		float desiredProjOffsetLen = GetVehicle()->GetMaxBrakingLength() * 2;//(1 + GetVehicle()->_lv.len() / GetVehicle()->GetMaxSpeed());
+		// Shorten the lookahead while turning slowly at a doorway.
+		float desiredProjOffsetLen = digging ? GetVehicle()->GetMaxBrakingLength() * 2 :
+			std::min(3.0f * CELL_SIZE, CELL_SIZE + 1.25f * brake_len);
 		vec2d desiredProjOffset;
 
 		std::list<PathNode>::const_iterator it = currentNodeIt;
@@ -1140,7 +1382,7 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 			}
 		}
 
-		if( ++currentNodeIt == _path.end() && (currentProj - currentPos).sqr() < CELL_SIZE*CELL_SIZE/16 )
+		if( (_path.back().coord - currentPos).sqr() < CELL_SIZE*CELL_SIZE/16 )
 		{
 			_path.clear(); // end of path
 		}
@@ -1204,7 +1446,13 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 	//
 	// пробуем атаковать основную цель
 	//
-	if( _target && IsTargetVisible(GetRawPtr(_target)))
+	if( digging && _backTime > 0 )
+	{
+		pVehState->_bState_MoveBack = true;
+		return;
+	}
+	if( _target && IsTargetVisible(GetRawPtr(_target)) &&
+		(!digging || (_target->GetPos() - currentPos).sqr() < 9*CELL_SIZE*CELL_SIZE) )
 	{
 		assert(GetVehicle()->GetWeapon());
 
@@ -1234,6 +1482,11 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 	//
 	// пробуем атаковать побочную цель
 	//
+	else if( digging && !_path.empty() )
+	{
+		// Drive the ram along the tunnel, even if a side brick hides the next wall.
+		TowerTo(pVehState, _arrivalPoint, _backTime <= 0, ws);
+	}
 	else if( !_attackList.empty() && IsTargetVisible(GetRawPtr(_attackList.front())) )
 	{
 		assert(GetVehicle()->GetWeapon());
@@ -1272,6 +1525,8 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 				&norm
 			);
 
+			if( digging && o && (o->GetType() == GC_Wall::GetTypeStatic() || o == GetRawPtr(_target)) )
+				continue;
 			if( o )
 			{
 				if( 1 == i && (hit - currentPos).len() < GetVehicle()->GetRadius() )
@@ -1292,7 +1547,8 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws)
 		if( min_d > 0 )
 		{
 			vec2d hit_dir = currentDir; // (min_hit - currentPos).Normalize();
-			min_norm = (min_norm - hit_dir * (min_norm * hit_dir)).Normalize() + min_norm;
+			vec2d lateral = min_norm - hit_dir * (min_norm * hit_dir);
+			if( lateral.sqr() > 0.0001f ) min_norm += lateral.Normalize();
 			min_norm.Normalize();
 			min_norm *= 1.4142f;// sqrt(2)
 			_arrivalPoint = min_hit + min_norm * GetVehicle()->GetRadius();
@@ -1334,8 +1590,8 @@ bool GC_PlayerAI::IsTargetVisible(GC_RigidBodyStatic *target, GC_RigidBodyStatic
 {
 	assert(GetVehicle()->GetWeapon());
 
-	if( GC_Weap_Gauss::GetTypeStatic() == GetVehicle()->GetWeapon()->GetType() )  // FIXME!
-		return true;
+	if( !InBotView(GetVehicle()->GetPos(), target->GetPos()) )
+		return false;
 
 	GC_RigidBodyStatic *object = (GC_RigidBodyStatic *) g_level->TraceNearest(
 		g_level->grid_rigid_s,
@@ -1358,7 +1614,10 @@ bool GC_PlayerAI::IsTargetVisible(GC_RigidBodyStatic *target, GC_RigidBodyStatic
 
 void GC_PlayerAI::OnRespawn()
 {
-	_arrivalPoint = GetVehicle()->GetPos();
+	_progressOrigin = _arrivalPoint = GetVehicle()->GetPos();
+	_backTime = _stickTime = _escapeTime = 0;
+	SetL1(L1_NONE);
+	SetL2(L2_PATH_SELECT);
 	_jobManager.RegisterMember(this);
 	SelectFavoriteWeapon();
 }

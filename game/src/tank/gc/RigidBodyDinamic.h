@@ -27,6 +27,7 @@ class GC_RigidBodyDynamic : public GC_RigidBodyStatic
 		GC_Vehicle *secondRam = nullptr;
 		bool protectFirstRam = false;
 		bool protectSecondRam = false;
+		bool assistAtWall = false;
 //		bool  inactive;
 	};
 
@@ -38,7 +39,7 @@ class GC_RigidBodyDynamic : public GC_RigidBodyStatic
 	float geta_s(const vec2d &n, const vec2d &c, const GC_RigidBodyStatic *obj) const;
 	float geta_d(const vec2d &n, const vec2d &c, const GC_RigidBodyDynamic *obj) const;
 
-	void impulse(const vec2d &origin, const vec2d &impulse);
+	void impulse(const vec2d &origin, const vec2d &impulse, float angularScale = 1.0f);
 
 	bool parity() { return CheckFlags(GC_FLAG_RBDYMAMIC_PARITY); }
 

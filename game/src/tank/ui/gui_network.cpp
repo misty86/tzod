@@ -727,6 +727,11 @@ void WaitingForPlayersDlg::OnPlayerReady(unsigned short id, bool ready)
 void WaitingForPlayersDlg::OnPlayersUpdate()
 {
 	size_t count = g_level->GetList(LIST_players).size();
+	for( auto *child = GetFirstChild(); child; child = child->GetNextSibling() )
+	{
+		if( auto *dlg = dynamic_cast<EditPlayerDlg*>(child) ) dlg->RefreshSkins(-1);
+		if( auto *dlg = dynamic_cast<EditBotDlg*>(child) ) dlg->RefreshSkins(-1);
+	}
 
 	{
 		int killed = 0;
@@ -758,6 +763,8 @@ void WaitingForPlayersDlg::OnPlayersUpdate()
 		}
 		else
 		{
+			if( dynamic_cast<GC_PlayerLocal*>(player) )
+				g_conf.cl_playerinfo.skin.Set(player->GetSkin());
 			int index = _players->GetData()->AddItem(player->GetNick(), (UINT_PTR) player);
 			_players->GetData()->SetItemText(index, 1, player->GetSkin());
 

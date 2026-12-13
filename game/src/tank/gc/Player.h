@@ -89,6 +89,7 @@ public:
 	virtual void MapExchange(MapFile &f);
 
 	void UpdateSkin();
+	void SpawnVehicle();
 
 	virtual unsigned short GetNetworkID() const = 0;
 
@@ -174,6 +175,7 @@ public:
 	void SelectFreeProfile();
 	bool IsAimToMouse() const { return _aimToMouse; }
 	void ReadControllerStateAndStepPredicted(VehicleState &vs, float dt);
+	void DiscardBridgeInput() { if( !_stateHistory.empty() ) _stateHistory.pop_front(); }
 
 	virtual unsigned short GetNetworkID() const;
 
