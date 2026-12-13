@@ -9,3 +9,5 @@
 /game/network_dump_*.txt
 /game/*.log
 /game/*.cfg
+# the gameplay balance (F9) is versioned
+!/game/balance.cfg
