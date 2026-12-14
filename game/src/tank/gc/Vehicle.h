@@ -169,6 +169,7 @@ public:
 
 	// GC_2dSprite
 	virtual void Draw() const;
+	void DrawName() const;
 
 	// GC_Object
 	virtual void Kill();

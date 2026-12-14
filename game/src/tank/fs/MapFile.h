@@ -55,6 +55,10 @@ namespace FS
 
 class MapFile
 {
+public:
+	bool HasRoundSettings() const;
+
+private:
 #pragma warning(push)
 #ifdef __INTEL_COMPILER
 # pragma warning(disable: 1899)

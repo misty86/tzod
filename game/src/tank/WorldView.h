@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "core/SafePtr.h"
+
 class Level;
 class GC_Player;
 
@@ -12,17 +14,36 @@ class WorldView
 {
 public:
 	WorldView();
+	~WorldView();
 	void Render(const Level &level) const;
 
 private:
-	// viewers: positions of the players looking at the picture (night mode line of sight), or NULL
-	void RenderInternal(const Level &level, const FRECT &world, const std::vector<vec2d> *viewers,
-		const GC_Player *cameraPlayer = nullptr) const;
-	bool IsVisibleFrom(const Level &level, const std::vector<vec2d> &viewers, const vec2d &target) const;
+	struct RememberedObject
+	{
+		vec2d position;
+		vec2d direction;
+		size_t texture;
+		unsigned int frame;
+		int layer;
+		SpriteColor color;
+		unsigned int parts;
+
+		vec2d Point(float x, float y) const;
+		void Draw(SpriteColor tint) const;
+	};
+	struct PlayerMemory
+	{
+		SafePtr<GC_Player> player;
+		std::vector<RememberedObject> objects;
+	};
+
+	void RenderInternal(const Level &level, const FRECT &world, float angle, GC_Player *cameraPlayer) const;
 	void DrawBackground(const Level &level, size_t tex) const;
 
 	size_t _texBack;
 	size_t _texGrid;
+	mutable std::vector<PlayerMemory> _memory;
+	mutable unsigned int _explorationRevision = 0;
 };
 
 extern WorldView *g_worldView; // made after the textures are loaded (Main.cpp)

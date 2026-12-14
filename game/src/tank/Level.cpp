@@ -41,6 +41,7 @@
 #include "gc/Player.h"
 #include "gc/Vehicle.h"
 #include "gc/Weapons.h"
+#include "gc/UserObjects.h"
 #include "gc/Sound.h"
 #include "gc/Camera.h"
 
@@ -138,6 +139,7 @@ void Level::Resize(int X, int Y)
 void Level::Clear()
 {
 	assert(IsSafeMode());
+	++_explorationRevision;
 	SetEditorMode(false);
 
 	FOREACH_SAFE(GetList(LIST_objects), GC_Object, obj)
@@ -252,9 +254,33 @@ bool Level::DiggingBoostEnabled() const
 	return bal::diggers_boost >= 0.5f && FindObject("diggers_spawn");
 }
 
+bool Level::IsFortressMap() const
+{
+	return FindObject("fortress_spawn") != nullptr;
+}
+
+GC_RigidBodyStatic *Level::GetFortressObjective() const
+{
+	auto *objective = dynamic_cast<GC_UserObject*>(FindObject("fortress_core"));
+	return objective && !objective->IsKilled() ? objective : nullptr;
+}
+
+bool Level::HasTeamRounds() const
+{
+	return FindObject("four_bridges") || IsFortressMap();
+}
+
+int Level::GetRoundWinLimit() const
+{
+	// Team rounds store the win limit as a negative frag limit in the existing
+	// game info and save fields. Older files use a nonnegative frag limit.
+	const int limit = g_conf.sv_fraglimit.GetInt();
+	return limit < 0 ? -std::max(limit, -MAX_ROUND_WINS) : DEFAULT_ROUND_WINS;
+}
+
 int Level::MapPlayerLimit() const
 {
-	if( FindObject("four_bridges") ) return 8;
+	if( HasTeamRounds() ) return BridgeMatch::PlayerCount;
 	if( FindObject("diggers_spawn") ) return DIGGERS_PLAYERS;
 	return INT_MAX;
 }
@@ -263,7 +289,7 @@ int Level::MapPlayerLimit() const
 // first simulation frame. Peers use the same order, independent of local RNG.
 void Level::PrepareMapRoster()
 {
-	if( FindObject("four_bridges") )
+	if( HasTeamRounds() )
 	{
 		if( !bridges.round ) PrepareBridgeRoster();
 		return;
@@ -352,12 +378,12 @@ void Level::PrepareBridgeRoster()
 		if( dynamic_cast<GC_PlayerAI*>(player) ) bots.push_back(player);
 		else people.push_back(player);
 	}
-	while( !bots.empty() && people.size() + bots.size() > 8 )
+	while( !bots.empty() && people.size() + bots.size() > BridgeMatch::PlayerCount )
 	{
 		bots.back()->Kill();
 		bots.pop_back();
 	}
-	while( people.size() + bots.size() < 8 )
+	while( people.size() + bots.size() < BridgeMatch::PlayerCount )
 	{
 		auto bot = new GC_PlayerAI();
 		bot->SetClass("default");
@@ -367,7 +393,8 @@ void Level::PrepareBridgeRoster()
 	int count[3] = {};
 	auto assign = [&](GC_Player *player, int team)
 	{
-		if( team < 1 || team > 2 || count[team] >= 4 ) team = count[1] <= count[2] ? 1 : 2;
+		if( team < 1 || team > 2 || count[team] >= BridgeMatch::TeamSize )
+			team = count[1] <= count[2] ? 1 : 2;
 		++count[team];
 		player->SetTeam(team);
 		player->SetSkin(team == 1 ? "blue" : "red");
@@ -382,23 +409,27 @@ void Level::PrepareBridgeRoster()
 	for( auto player : unassigned ) assign(player, 0);
 	for( auto bot : bots ) assign(bot, bot->GetTeam());
 	ResetBridgeRound();
-	TRACE("Bridges: %u humans, %u bots, blue %d red %d", (unsigned)people.size(), (unsigned)bots.size(), count[1], count[2]);
+	TRACE("%s: %u humans, %u bots, blue %d red %d", IsFortressMap() ? "Fortress" : "Bridges",
+		(unsigned)people.size(), (unsigned)bots.size(), count[1], count[2]);
 }
 
 void Level::ResetBridgeRound()
 {
+	const bool fortress = IsFortressMap();
 	// Only the equipped type survives. Boosters and active effects expire
 	// with the old vehicle. Keep lobby order identical on every peer.
-	std::vector<std::pair<GC_Player*, ObjectType>> carried;
+	std::map<GC_Player*, ObjectType> carried;
 	if( bridges.round )
 	{
 		FOREACH(GetList(LIST_players), GC_Player, player)
 		{
 			if( player->IsKilled() || player->IsAbsent() ) continue;
-			auto tank = player->GetVehicle();
-			if( tank && tank->GetWeapon() )
-				carried.emplace_back(player, tank->GetWeapon()->GetType());
+			auto *tank = player->GetVehicle();
+			if( tank && !tank->IsKilled() && tank->GetWeapon() )
+				carried.emplace(player, tank->GetWeapon()->GetType());
 		}
+		if( fortress )
+			if( auto *objective = GetFortressObjective() ) objective->Kill();
 		FOREACH_SAFE(GetList(LIST_vehicles), GC_Vehicle, vehicle)
 			if( !vehicle->IsKilled() ) vehicle->Kill();
 		FOREACH_SAFE(GetList(LIST_objects), GC_Object, obj)
@@ -409,13 +440,14 @@ void Level::ResetBridgeRound()
 				dynamic_cast<GC_Crate*>(obj) || obj->GetType() == GC_Wall::GetTypeStatic() )
 				obj->Kill();
 		}
-		if( !script_exec(g_env.L, "user.bridges.reset()") )
+		if( !script_exec(g_env.L, fortress ? "user.fortress.reset()" : "user.bridges.reset()") )
 		{
 			HitLimit();
 			return;
 		}
 	}
 	++bridges.round;
+	++_explorationRevision;
 	bridges.intermission = 0;
 	bridges.remaining = BridgeMatch::RoundSeconds;
 	bridges.winner = 0;
@@ -426,18 +458,14 @@ void Level::ResetBridgeRound()
 	{
 		if( player->IsKilled() || player->IsAbsent() ) continue;
 		if( bridges.spawning ) player->SetAbsent(false);
-		else player->SpawnVehicle();
+		else
+		{
+			const auto weapon = carried.find(player);
+			player->SpawnVehicle(weapon == carried.end() ? INVALID_OBJECT_TYPE : weapon->second);
+		}
 	}
-	for( const auto &entry : carried )
-	{
-		auto tank = entry.first->GetVehicle();
-		if( !tank ) continue;
-		const auto pos = tank->GetPos();
-		auto weapon = static_cast<GC_Weapon*>(CreateObject(entry.second, pos.x, pos.y));
-		weapon->DisableRespawn();
-		weapon->Attach(tank);
-	}
-	TRACE("Bridges: round %d started", bridges.round);
+	TRACE("%s: round %d started, wins to finish %d", fortress ? "Fortress" : "Bridges",
+		bridges.round, GetRoundWinLimit());
 }
 
 void Level::AdvanceBridgeRound(float dt)
@@ -454,15 +482,29 @@ void Level::AdvanceBridgeRound(float dt)
 		++alive[team];
 		health[team] += player->GetVehicle()->GetHealth();
 	}
-	if( alive[1] && alive[2] && bridges.remaining > 0 ) return;
-	if( alive[1] != alive[2] ) bridges.winner = alive[1] > alive[2] ? 1 : 2;
-	else if( health[1] != health[2] ) bridges.winner = health[1] > health[2] ? 1 : 2;
+	const bool fortress = IsFortressMap();
+	if( fortress )
+	{
+		if( !GetFortressObjective() )
+			bridges.winner = FortressAttackers;
+		else if( !alive[FortressAttackers] || bridges.remaining <= 0 )
+			bridges.winner = FortressDefenders;
+		else if( !alive[FortressDefenders] )
+			bridges.winner = FortressAttackers;
+		else return;
+	}
+	else
+	{
+		if( alive[1] && alive[2] && bridges.remaining > 0 ) return;
+		if( alive[1] != alive[2] ) bridges.winner = alive[1] > alive[2] ? 1 : 2;
+		else if( health[1] != health[2] ) bridges.winner = health[1] > health[2] ? 1 : 2;
+	}
 	if( bridges.winner == 1 ) ++bridges.blue;
 	if( bridges.winner == 2 ) ++bridges.red;
 	bridges.intermission = 4;
-	TRACE("Bridges: winner %d, alive %d/%d, hp %.2f/%.2f, score %d/%d",
-		bridges.winner, alive[1], alive[2], health[1], health[2], bridges.blue, bridges.red);
-	if( bridges.Finished() ) HitLimit();
+	TRACE("%s: winner %d, alive %d/%d, hp %.2f/%.2f, score %d/%d",
+		fortress ? "Fortress" : "Bridges", bridges.winner, alive[1], alive[2], health[1], health[2], bridges.blue, bridges.red);
+	if( bridges.Finished(GetRoundWinLimit()) ) HitLimit();
 }
 
 Level::~Level()
@@ -594,7 +636,32 @@ bool Level::CalcOutstrip( const vec2d &fp, // fire point
 	return true;
 }
 
-GC_RigidBodyStatic* Level::TraceNearest( Grid<ObjectList> &list,
+bool Level::HasLineOfSight(const vec2d &eye, const vec2d &target, const GC_RigidBodyStatic *ignore) const
+{
+	const vec2d ray = target - eye;
+	if( ray.sqr() < 1 ) return true;
+
+	// Any intervening wall ends the visibility test, regardless of hit order.
+	struct SightRay
+	{
+		vec2d center, direction;
+		const GC_RigidBodyStatic *ignore;
+		bool blocked = false;
+
+		const vec2d& GetCenter() const { return center; }
+		const vec2d& GetDirection() const { return direction; }
+		bool Select(GC_RigidBodyStatic *object, const vec2d &, float, float)
+		{
+			blocked = object != ignore;
+			return blocked;
+		}
+	};
+	SightRay sight{eye + ray / 2, ray, ignore};
+	RayTrace(grid_walls, sight);
+	return !sight.blocked;
+}
+
+GC_RigidBodyStatic* Level::TraceNearest( const Grid<ObjectList> &list,
                                          const GC_RigidBodyStatic* ignore,
                                          const vec2d &x0,      // координаты начала
                                          const vec2d &a,       // направление
@@ -687,6 +754,8 @@ void Level::TraceAll( Grid<ObjectList> &list,
 
 void Level::Step(const ControlPacketVector &ctrl, float dt)
 {
+	if( _limitHit && bridges.round ) return;
+
 	if( bridges.intermission > 0 )
 	{
 		// Consume one predicted frame per local player while the world is still.

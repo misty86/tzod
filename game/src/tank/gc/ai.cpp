@@ -66,8 +66,16 @@ static bool InBotView(const vec2d &origin, const vec2d &point)
 		RECT screen;
 		camera->GetScreen(screen);
 		if( WIDTH(screen) <= 0 || HEIGHT(screen) <= 0 ) break;
-		return fabsf(d.x) * camera->GetZoom() < WIDTH(screen) * halfExtent &&
-		       fabsf(d.y) * camera->GetZoom() < HEIGHT(screen) * halfExtent;
+		float width = (float) WIDTH(screen);
+		float height = (float) HEIGHT(screen);
+		if( width == g_render->GetWidth() && height == g_render->GetHeight() &&
+			width >= g_level->_sx && height >= g_level->_sy )
+		{
+			width = g_level->_sx;
+			height = g_level->_sy;
+		}
+		return fabsf(d.x) * camera->GetLayoutZoom() < width * halfExtent &&
+		       fabsf(d.y) * camera->GetLayoutZoom() < height * halfExtent;
 	}
 	// Minimized windows can report a zero client area.
 	const int w = g_render->GetWidth() > 0 ? g_render->GetWidth() : g_conf.r_width.GetInt();
@@ -1159,6 +1167,25 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 		return true;
 	}
 
+	const bool fortress = g_level->bridges.round && g_level->IsFortressMap();
+	if( fortress && weapon && GetTeam() == Level::FortressAttackers )
+	{
+		if( auto *objective = g_level->GetFortressObjective() )
+		{
+			if( objective == GetRawPtr(_target) && !_path.empty() ) return true;
+			const vec2d dest = objective->GetPos();
+			if( CreatePath(dest.x, dest.y, std::max(mapSpan, budget), false, ws) >= 0 )
+			{
+				if( !ram ) SmoothPath();
+				_pickupCurrent = nullptr;
+				LockTarget(WrapRawPtr(objective));
+				SetL2(L2_ATTACK);
+				SetL1(L1_NONE);
+				return true;
+			}
+		}
+	}
+
 	// Patrol between known bases when the bridges are quiet. Keep following
 	// a planned route until a visible enemy or pickup takes priority.
 	if( g_level->bridges.round )
@@ -1170,7 +1197,9 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 		std::vector<vec2d> destinations;
 		const float halfMap = g_level->_sx * 0.5f;
 		FOREACH(g_level->GetList(LIST_respawns), GC_SpawnPoint, spawn)
-			if( !spawn->IsKilled() && (spawn->GetPos()-pos).sqr() > halfMap*halfMap )
+			if( !spawn->IsKilled() && (fortress && GetTeam() == Level::FortressDefenders
+				? spawn->_team == GetTeam() && (spawn->GetPos()-pos).sqr() > (8*CELL_SIZE)*(8*CELL_SIZE)
+				: (spawn->GetPos()-pos).sqr() > halfMap*halfMap) )
 				destinations.push_back(spawn->GetPos());
 		if( !destinations.empty() )
 		{

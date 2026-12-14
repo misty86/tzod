@@ -46,7 +46,6 @@ GC_VehicleVisualDummy::GC_VehicleVisualDummy(GC_Vehicle *parent)
 {
 	SetFlags(GC_FLAG_RBSTATIC_PHANTOM|GC_FLAG_VEHICLEDUMMY_TRACKS, true);
 	SetZ(Z_VEHICLES);
-	SetShadow(true);
 
 	_parent->Subscribe(NOTIFY_DAMAGE_FILTER, this, (NOTIFYPROC) &GC_VehicleVisualDummy::OnDamageParent);
 
@@ -131,12 +130,17 @@ void GC_VehicleVisualDummy::Serialize(SaveFile &f)
 	f.Serialize(_trackPathR);
 	f.Serialize(_moveSoundTemplate);
 	f.Serialize(_parent);
+	if( f.loading() ) SetShadow(false);
 }
 
 void GC_VehicleVisualDummy::Draw() const
 {
 	GC_VehicleBase::Draw();
+	DrawName();
+}
 
+void GC_VehicleVisualDummy::DrawName() const
+{
 	if( g_conf.g_shownames.Get() && _parent->GetOwner() )
 	{
 		const vec2d &pos = GetPosPredicted();
@@ -594,6 +598,11 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
 bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from, GC_Vehicle *ramAttacker)
 {
 	assert(!IsKilled());
+
+	const auto *owner = GetOwner();
+	if( damage > 0 && owner && from && from != owner &&
+		owner->GetTeam() != 0 && from->GetTeam() == owner->GetTeam() )
+		return false;
 
 	DamageDesc dd;
 	dd.damage = damage;

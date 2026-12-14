@@ -31,6 +31,7 @@ ListDataSourceMaps::ListDataSourceMaps()
 			string_t name(*it);
 			name.erase(name.length() - 4); // cut out the file extension
 			int index = AddItem(name);
+			if( file.HasRoundSettings() ) _roundMaps.insert(name);
 
 			char size[64];
 			int h = 0, w = 0;
@@ -51,6 +52,11 @@ ListDataSourceMaps::ListDataSourceMaps()
 	}
 
 	Sort();
+}
+
+bool ListDataSourceMaps::HasRoundSettings(int index) const
+{
+	return index >= 0 && _roundMaps.count(GetItemText(index, 0)) != 0;
 }
 
 ///////////////////////////////////////////////////////////////////////////////

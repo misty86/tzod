@@ -185,7 +185,7 @@ bool GC_Light::DrawWallShadows(const vec2d &origin, float reach)
 			if( Vec2dDot(mid - centroid, origin - mid) <= 0 )
 				continue; // faces away from the light
 			vec2d target = mid + (centroid - mid) * 0.1f; // just inside the face
-			lit = !g_level->TraceNearest(g_level->grid_walls, wall, origin, target - origin, NULL, NULL);
+			lit = g_level->HasLineOfSight(origin, target, wall);
 		}
 		if( !lit )
 			continue;
@@ -209,11 +209,38 @@ void GC_Light::MapExchange(MapFile &f)
 	GC_Actor::MapExchange(f);
 }
 
+bool GC_Light::Illuminates(const vec2d &point) const
+{
+	// Only record objects where the light is strong enough to make them out.
+	constexpr float threshold = 0.08f;
+	if( _intensity <= threshold ) return false;
+	const float extent = 1 - threshold / _intensity;
+	const vec2d delta = point - GetPos();
+	const float along = Vec2dDot(delta, _lightDirection);
+	const float across = Vec2dCross(_lightDirection, delta);
+	if( LIGHT_DIRECT == _type )
+	{
+		const float end = along - std::clamp(along, 0.0f, _radius);
+		const float reach = _offset * extent;
+		return end * end + across * across < reach * reach;
+	}
+	if( LIGHT_POINT == _type )
+	{
+		const float reach = _radius * extent;
+		return delta.sqr() < reach * reach;
+	}
+
+	// The spotlight tapers from its origin towards the rim of its ellipse.
+	const float x = along / extent - _offset;
+	const float y = across / (extent * _aspect);
+	return x * x + y * y < _radius * _radius;
+}
+
 void GC_Light::Shine() const
 {
 	if( !IsActive() ) return;
 
-	bool shadows = g_conf.g_lightshadows.Get() && LIGHT_DIRECT != _type && DrawShadows();
+	bool shadows = g_conf.g_lightshadows.Get() && g_render->HasStencil() && LIGHT_DIRECT != _type && DrawShadows();
 //	_FpsCounter::Inst()->OneMoreLight();
 
 	MyVertex *v;

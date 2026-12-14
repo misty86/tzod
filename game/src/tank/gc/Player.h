@@ -89,7 +89,7 @@ public:
 	virtual void MapExchange(MapFile &f);
 
 	void UpdateSkin();
-	void SpawnVehicle();
+	void SpawnVehicle(ObjectType weaponType = INVALID_OBJECT_TYPE);
 
 	virtual unsigned short GetNetworkID() const = 0;
 

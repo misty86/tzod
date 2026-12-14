@@ -10,8 +10,11 @@ namespace UI
 
 class ListDataSourceMaps : public ListDataSourceDefault
 {
+	std::set<string_t> _roundMaps;
+
 public:
 	ListDataSourceMaps();
+	bool HasRoundSettings(int index) const;
 };
 
 

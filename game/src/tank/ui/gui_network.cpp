@@ -35,6 +35,7 @@
 #include "gc/ai.h"
 
 #include "fs/FileSystem.h"
+#include "fs/MapFile.h"
 
 
 namespace UI
@@ -84,20 +85,25 @@ CreateServerDlg::CreateServerDlg(Window *parent)
 		_gameSpeed = Edit::Create(this, x4, y+=15, 80);
 		_gameSpeed->SetInt(g_conf.cl_speed.GetInt());
 
-		Text::Create(this, x3, y+=30, g_lang.frag_limit.Get(), alignTextLT);
+		_fragLimitLabel = Text::Create(this, x3, y+=30, g_lang.frag_limit.Get(), alignTextLT);
+		_roundWinsLabel = Text::Create(this, x3, y, g_lang.round_win_limit.Get(), alignTextLT);
 		_fragLimit = Edit::Create(this, x4, y+=15, 80);
 		_fragLimit->SetInt(g_conf.cl_fraglimit.GetInt());
+		_roundWins = Edit::Create(this, x4, y, 80);
+		_roundWins->SetInt(g_conf.cl_round_wins.GetInt());
 
-		Text::Create(this, x3, y+=30, g_lang.time_limit.Get(), alignTextLT);
+		_timeLimitLabel = Text::Create(this, x3, y+=30, g_lang.time_limit.Get(), alignTextLT);
 		_timeLimit = Edit::Create(this, x4, y+=15, 80);
 		_timeLimit->SetInt(g_conf.cl_timelimit.GetInt());
 
-		Text::Create(this, x3+30, y+=30, g_lang.zero_no_limits.Get(), alignTextLT);
+		_noLimitsLabel = Text::Create(this, x3+30, y+=30, g_lang.zero_no_limits.Get(), alignTextLT);
 
 		Text::Create(this, x3, y+=40, g_lang.net_server_fps.Get(), alignTextLT);
 		_svFps = Edit::Create(this, x4, y+=15, 100);
 		_svFps->SetInt(g_conf.sv_fps.GetInt());
 	}
+	_maps->eventChangeCurSel.bind(&CreateServerDlg::OnSelectMap, this);
+	OnSelectMap(_maps->GetCurSel());
 
 
 	//
@@ -139,7 +145,8 @@ CreateServerDlg::~CreateServerDlg()
 {
 }
 
-bool StartHostedGame(const string_t &fn, int fragLimit, int timeLimit, int svFps, bool nightMode, const SafePtr<LobbyClient> &announcer)
+bool StartHostedGame(const string_t &fn, int fragLimit, int timeLimit, int roundWins,
+	int svFps, bool nightMode, const SafePtr<LobbyClient> &announcer)
 {
 	script_exec(g_env.L, "reset()");
 
@@ -161,6 +168,10 @@ bool StartHostedGame(const string_t &fn, int fragLimit, int timeLimit, int svFps
 	assert(NULL == g_server);
 	try
 	{
+		MapFile map(g_fs->Open(path)->QueryStream(), false);
+		if( map.HasRoundSettings() )
+			gi.fraglimit = -std::clamp(roundWins, 1, MAX_ROUND_WINS);
+
 		SafePtr<FS::MemMap> m = g_fs->Open(path)->QueryMap();
 		MD5_CTX md5;
 		MD5Init(&md5);
@@ -205,10 +216,12 @@ void CreateServerDlg::OnOK()
 		announcer->SetLobbyUrl(g_conf.sv_lobby.Get());
 	}
 
-	if( !StartHostedGame(fn, _fragLimit->GetInt(), _timeLimit->GetInt(), _svFps->GetInt(), _nightMode->GetCheck(), announcer) )
+	const int wins = std::clamp(_roundWins->GetInt(), 1, MAX_ROUND_WINS);
+	if( !StartHostedGame(fn, _fragLimit->GetInt(), _timeLimit->GetInt(), wins, _svFps->GetInt(), _nightMode->GetCheck(), announcer) )
 	{
 		return;
 	}
+	if( _maps->GetData()->HasRoundSettings(index) ) g_conf.cl_round_wins.SetInt(wins);
 
 //	g_conf.sv_latency.SetInt(1);
 
@@ -225,6 +238,18 @@ void CreateServerDlg::OnLobbyEnable()
 {
 	_lobbyList->SetEnabled(_lobbyEnable->GetCheck());
 	_lobbyAdd->SetEnabled(_lobbyEnable->GetCheck());
+}
+
+void CreateServerDlg::OnSelectMap(int index)
+{
+	const bool rounds = _maps->GetData()->HasRoundSettings(index);
+	_roundWinsLabel->SetVisible(rounds);
+	_roundWins->SetVisible(rounds);
+	_fragLimitLabel->SetVisible(!rounds);
+	_fragLimit->SetVisible(!rounds);
+	_timeLimitLabel->SetVisible(!rounds);
+	_timeLimit->SetVisible(!rounds);
+	_noLimitsLabel->SetVisible(!rounds);
 }
 
 void CreateServerDlg::OnCloseChild(int result)

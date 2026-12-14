@@ -92,6 +92,8 @@ public:
 
 protected:
 	virtual bool OnRawChar(int c);
+	bool OnMouseDown(float x, float y, int button) override;
+	bool OnMouseWheel(float x, float y, float steps) override;
 	virtual bool OnFocus(bool focus);
 	virtual void OnSize(float width, float height);
 

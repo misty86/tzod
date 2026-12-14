@@ -41,9 +41,14 @@ enum RenderMode
 	RM_LIGHT         = 0,
 	RM_WORLD         = 1,
 	RM_INTERFACE     = 2,
+	RM_NIGHT_TERRAIN = 3,
+	RM_MEMORY        = 4,
+	RM_MEMORY_UNLIT  = 5,
 	//-------------------
 	RM_FORCE32BIT    = 0xffffffff
 };
+
+enum class ShadowTest { Disabled, Visible, Occluded };
 
 struct MyVertex
 {                        // offset  size
@@ -112,17 +117,18 @@ interface IRender
 
 	virtual void DrawLines(const MyLine *lines, size_t count) = 0;
 
-	// Night mode shadows (RM_LIGHT only). DrawFan calls between ShadowsBegin and ShadowsEnd
+	// Wall shadows for lights (RM_LIGHT). DrawFan calls between ShadowsBegin and ShadowsEnd
 	// mark the shadow; the light drawn after ShadowsEnd skips the marked pixels.
+	virtual bool HasStencil() const { return false; }
 	virtual void ShadowsBegin() {}
 	virtual void ShadowsUnmark() {} // DrawFan calls between this and ShadowsEnd are lit after all
 	virtual void ShadowsEnd() {}
 	virtual void ShadowsOff() {}
+	virtual void SetShadowTest(ShadowTest test) {}
 
 	// the application lost or got the focus (Alt+Tab): a fullscreen renderer gives the desktop
 	// its own display mode back meanwhile
 	virtual void OnActivateApp(bool active) {}
-	virtual void ShadowsDarken() {} // after ShadowsEnd: removes all light from the marked pixels
 
 	// softens the light map of the current viewport (RM_LIGHT): sharp shadow edges become gradual
 	virtual void BlurLight(float step) {}

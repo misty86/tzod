@@ -1162,6 +1162,13 @@ void GC_GaussRay::SpawnTrailParticle(const vec2d &pos)
 bool GC_GaussRay::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
 	fx::GaussHit(hit, norm);
+	// On Four Bridges, concrete keeps the island crossings out of direct fire.
+	if( g_level->bridges.round && object->GetType() == GC_Wall_Concrete::GetTypeStatic() )
+	{
+		MoveTo(hit, CheckFlags(GC_FLAG_PROJECTILE_TRAIL));
+		Kill();
+		return true;
+	}
 	if( digging::EnabledFor(object) )
 	{
 		vec2d end = digging::Tunnel(object->GetPos(), hit, GetDirection(), GetOwner(), 2, 12);

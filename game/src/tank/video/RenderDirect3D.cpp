@@ -510,6 +510,8 @@ void RenderDirect3D::SetMode(const RenderMode mode)
 	case RM_INTERFACE:
 		SetScissor(NULL);
 		Camera(NULL, 0, 0, 1, 0);
+		[[fallthrough]];
+	case RM_MEMORY:
 		V(_pd3dDevice->SetRenderState( D3DRS_SRCBLEND,  D3DBLEND_ONE         ));
 		V(_pd3dDevice->SetRenderState( D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA ));
 		V(_pd3dDevice->SetRenderState( D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_BLUE|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_RED));

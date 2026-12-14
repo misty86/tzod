@@ -188,10 +188,17 @@ void Level::Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsign
 			}
 		}
 
-		if( FindObject("four_bridges") )
+		if( HasTeamRounds() )
 		{
 			f.Serialize(bridges);
-			_limitHit = bridges.Finished();
+			// Old fortress saves held a single-round match and no reset script.
+			if( IsFortressMap() && sh.fraglimit >= 0 )
+			{
+				g_conf.sv_fraglimit.SetInt(-1);
+				if( bridges.blue == 0 && bridges.red == 0 && bridges.winner != 0 )
+					(bridges.winner == FortressDefenders ? bridges.blue : bridges.red) = 1;
+			}
+			_limitHit = bridges.Finished(GetRoundWinLimit());
 		}
 
 		// the lights and sounds were not saved; they are made after everything is loaded
@@ -380,7 +387,7 @@ void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
 	}
 
 
-	if( FindObject("four_bridges") ) f.Serialize(bridges);
+	if( HasTeamRounds() ) f.Serialize(bridges);
 
 	//
 	// write lua user environment
@@ -518,6 +525,7 @@ void Level::Export(const SafePtr<FS::Stream> &s)
 	file.setMapAttribute("theme",    _infoTheme);
 
 	file.setMapAttribute("on_init",  _infoOnInit);
+	if( HasTeamRounds() ) file.setMapAttribute("round_based", 1);
 
 	// objects
 	FOREACH( GetList(LIST_objects), GC_Object, object )

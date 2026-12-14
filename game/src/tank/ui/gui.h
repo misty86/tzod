@@ -30,6 +30,11 @@ class NewGameDlg : public Dialog
 	Edit      *_gameSpeed;
 	Edit      *_fragLimit;
 	Edit      *_timeLimit;
+	Text      *_fragLimitLabel;
+	Text      *_timeLimitLabel;
+	Text      *_noLimitsLabel;
+	Text      *_roundWinsLabel;
+	Edit      *_roundWins;
 
 	Button    *_removePlayer;
 	Button    *_changePlayer;
@@ -55,6 +60,7 @@ protected:
 	void OnEditPlayerClose(int result);
 	void OnRemovePlayer();
 	void OnSelectPlayer(int index);
+	void OnSelectMap(int index);
 
 	void OnAddBot();
 	void OnAddBotClose(int result);

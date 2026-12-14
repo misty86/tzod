@@ -30,6 +30,7 @@ public:
 
 	virtual unsigned char GetPassability() const { return 1; }
 	virtual float GetDefaultHealth() const { return 500; }
+	bool TakeDamage(float damage, const vec2d &hit, GC_Player *from) override;
 
 	virtual void Serialize(SaveFile &f);
 	virtual void OnDestroy();

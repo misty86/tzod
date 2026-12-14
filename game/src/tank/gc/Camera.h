@@ -23,8 +23,14 @@ private:
 	Rotator _rotator;
 
 	RECT    _viewport;
-	float   _zoom;
+	float   _zoom = 1.0f;
+	float   _zoomTarget = 1.0f;
+	float   _layoutZoom = 1.0f;
+	float ClampZoom(float zoom) const;
+	vec2d ClampToMap(const vec2d &position) const;
 	SafePtr<GC_Player>  _player;
+	SafePtr<GC_Player>  _spectatedPlayer;
+	bool _snapToSpectator = false;
 
 public:
 	explicit GC_Camera(const SafePtr<GC_Player> &player);
@@ -34,7 +40,11 @@ public:
 	void GetWorld(FRECT &outWorld) const;
 	void GetScreen(RECT &vp) const;
 	float GetZoom() const { return _zoom; }
+	float GetLayoutZoom() const { return _layoutZoom; }
+	void ZoomByWheel(float steps);
 	const SafePtr<GC_Player>& GetPlayer() const { assert(_player); return _player; }
+	GC_Player* GetSpectatedPlayer() const;
+	bool CycleSpectatedPlayer();
 
 	static void UpdateLayout();
 	static bool GetWorldMousePos(vec2d &pos);

@@ -130,16 +130,21 @@ NewGameDlg::NewGameDlg(Window *parent)
 		_gameSpeed = Edit::Create(this, x3+20, y+=15, 80);
 		_gameSpeed->SetInt(g_conf.cl_speed.GetInt());
 
-		Text::Create(this, x3, y+=30, g_lang.frag_limit.Get(), alignTextLT);
+		_fragLimitLabel = Text::Create(this, x3, y+=30, g_lang.frag_limit.Get(), alignTextLT);
+		_roundWinsLabel = Text::Create(this, x3, y, g_lang.round_win_limit.Get(), alignTextLT);
 		_fragLimit = Edit::Create(this, x3+20, y+=15, 80);
 		_fragLimit->SetInt(g_conf.cl_fraglimit.GetInt());
+		_roundWins = Edit::Create(this, x3+20, y, 80);
+		_roundWins->SetInt(g_conf.cl_round_wins.GetInt());
 
-		Text::Create(this, x3, y+=30, g_lang.time_limit.Get(), alignTextLT);
+		_timeLimitLabel = Text::Create(this, x3, y+=30, g_lang.time_limit.Get(), alignTextLT);
 		_timeLimit = Edit::Create(this, x3+20, y+=15, 80);
 		_timeLimit->SetInt(g_conf.cl_timelimit.GetInt());
 
-		Text::Create(this, x3+30, y+=30, g_lang.zero_no_limits.Get(), alignTextLT);
+		_noLimitsLabel = Text::Create(this, x3+30, y+=30, g_lang.zero_no_limits.Get(), alignTextLT);
 	}
+	_maps->eventChangeCurSel.bind(&NewGameDlg::OnSelectMap, this);
+	OnSelectMap(_maps->GetCurSel());
 
 
 
@@ -427,6 +432,12 @@ void NewGameDlg::OnOK()
 	}
 
 	g_conf.cl_map.Set(fn);
+	if( g_level->HasTeamRounds() )
+	{
+		const int wins = std::clamp(_roundWins->GetInt(), 1, MAX_ROUND_WINS);
+		g_conf.cl_round_wins.SetInt(wins);
+		g_conf.sv_fraglimit.SetInt(-wins);
+	}
 	g_conf.ui_showmsg.Set(true);
 
 	for( size_t i = 0; i < g_conf.dm_players.GetSize(); ++i )
@@ -458,6 +469,18 @@ void NewGameDlg::OnOK()
 void NewGameDlg::OnCancel()
 {
 	Close(_resultCancel);
+}
+
+void NewGameDlg::OnSelectMap(int index)
+{
+	const bool rounds = _maps->GetData()->HasRoundSettings(index);
+	_roundWinsLabel->SetVisible(rounds);
+	_roundWins->SetVisible(rounds);
+	_fragLimitLabel->SetVisible(!rounds);
+	_fragLimit->SetVisible(!rounds);
+	_timeLimitLabel->SetVisible(!rounds);
+	_timeLimit->SetVisible(!rounds);
+	_noLimitsLabel->SetVisible(!rounds);
 }
 
 void NewGameDlg::OnSelectPlayer(int index)

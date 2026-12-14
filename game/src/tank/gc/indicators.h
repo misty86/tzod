@@ -99,6 +99,7 @@ public:
 
 public:
 	void SetInverse(bool bInverse) { SetFlags(GC_FLAG_INDICATOR_INVERSE, bInverse); }
+	const vec2d& GetOwnerPosition() const { return _object->GetPosPredicted(); }
 	static GC_IndicatorBar *FindIndicator(GC_2dSprite* object, LOCATION location);
 };
 

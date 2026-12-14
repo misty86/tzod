@@ -1,5 +1,4 @@
--- In a disposable copy, replace data/scripts/init.lua with this file,
--- copy the map to data/maps/bridges.map and run tank.exe --minimized.
+-- Run in a disposable copy as data/scripts/init.lua with maps/bridges.map.
 package.path = "data/scripts/?.lua"
 require "autocomplete"
 require "func"
@@ -12,79 +11,109 @@ local function tile(o)
     local x,y = position(o)
     return (x-16)/32,(y-16)/32
 end
-local function breakBrick(x,y)
-    for _,o in ipairs(objects_of_type("wall_brick")) do
-        local a,b = tile(o)
-        if a==x and b==y then damage(500,o) return end
-    end
-    error("missing brick")
+local function key(x,y) return y*170+x end
+local bonuses = {"pu_health","pu_booster","pu_shield","pu_shock"}
+local function bonusCount()
+    local n = 0
+    for _,kind in ipairs(bonuses) do n = n+count(kind) end
+    return n
 end
-
 local function test()
     loadmap("maps/bridges.map")
-    assert(exists("four_bridges") and count("respawn_point")==8)
+    assert(exists("four_bridges") and count("respawn_point")==16)
+    local teams = {0,0}
+    for _,spawn in ipairs(objects_of_type("respawn_point")) do
+        local x,y = tile(spawn)
+        assert((spawn.team==1 and x<32 and y<32) or (spawn.team==2 and x>137 and y>137))
+        teams[spawn.team] = teams[spawn.team]+1
+    end
+    assert(teams[1]==8 and teams[2]==8)
     for _,kind in ipairs({"weap_minigun","weap_autocannon"}) do
         local blue,red = 0,0
         for _,w in ipairs(objects_of_type(kind)) do
             local x,y = tile(w)
-            if x<18 and y<18 then blue=blue+1 end
-            if x>86 and y>86 then red=red+1 end
+            if x<32 and y<32 then blue=blue+1 end
+            if x>137 and y>137 then red=red+1 end
         end
-        assert(blue==2 and red==2)
+        assert(blue==4 and red==4)
     end
-    local occupied = {}
-    local caches,blocks,doors = 0,0,0
-    for _,kind in ipairs({"water","wall_concrete","wall_brick","crate"}) do
+    local occupied,caches = {},{}
+    for _,kind in ipairs({"water","wall_concrete","wall_brick","wood","user_sprite"}) do
         for _,o in ipairs(objects_of_type(kind)) do
             local x,y = tile(o)
-            assert(x>=0 and x<105 and y>=0 and y<105)
-            local key = y*105+x
-            assert(not occupied[key],"overlap at "..x..","..y)
-            occupied[key] = true
-            if kind=="wall_brick" or kind=="crate" then
-                if o.on_destroy:find("bridges.open") then doors=doors+1
-                else
-                    blocks=blocks+1
-                    if o.on_destroy:find("bridges.item") then caches=caches+1 end
+            assert(x>=0 and x<170 and y>=0 and y<170)
+            assert(not occupied[key(x,y)],"overlap at "..x..","..y)
+            occupied[key(x,y)] = kind
+            if kind=="wall_brick" then
+                local id = tonumber(o.on_destroy:match("bridges.breakBrick%((%d+)%)"))
+                if id then
+                    caches[id] = caches[id] or {}
+                    table.insert(caches[id],o)
                 end
             end
         end
     end
-    assert(doors==84 and caches==20 and blocks==20*16)
-    breakBrick(51,47)
-    assert(count("weap_gauss")==0)
-    save("bridges.sav")
-    load("bridges.sav")
-    breakBrick(52,47)
-    assert(count("weap_gauss")==1)
-    assert(count("pu_health")==0)
-    for _,kind in ipairs({"wall_brick","crate"}) do
-        for _,o in ipairs(objects_of_type(kind)) do damage(500,o) end
-    end
-    assert(count("weap_gauss")==1 and count("pu_health")>=4 and count("pu_booster")>=8)
-    local total,loot = 0,{}
-    for _,kind in ipairs({"pu_health","pu_booster","weap_rockets","weap_cannon",
-            "weap_plazma","weap_ripper","weap_zippo","weap_bfg"}) do
-        for _,o in ipairs(objects_of_type(kind)) do
-            local x,y = tile(o)
-            assert(not loot[y*105+x])
-            loot[y*105+x] = kind
-            total=total+1
+    -- Cross both water channels between a short and a long bridge.
+    for _,sum in ipairs({116,222}) do
+        for offset=-52,52,2 do
+            local kind = occupied[key((sum+offset)/2,(sum-offset)/2)]
+            assert(kind=="water" or kind=="user_sprite")
         end
     end
-    assert(total==20+20,"unexpected loot count "..total)
-    for key,kind in pairs(loot) do
-        assert(loot[105*105-1-key]==kind,"unbalanced reward at "..key)
+    local loot = {}
+    for _,kind in ipairs({"pu_health","pu_booster","pu_shield","pu_shock","weap_rockets",
+                          "weap_cannon","weap_plazma","weap_ripper","weap_zippo","weap_bfg"}) do
+        for _,o in ipairs(objects_of_type(kind)) do
+            local x,y = tile(o)
+            assert(not occupied[key(x,y)] and not loot[key(x,y)])
+            loot[key(x,y)] = kind
+        end
     end
-    for _,pair in ipairs({{7*105+39,22*105+45},{39*105+7,45*105+22}}) do
-        local a,b = loot[pair[1]],loot[pair[2]]
-        if a=="pu_booster" then a,b=b,a end
-        assert(a:find("^weap_") and b=="pu_booster")
+    local total = 0
+    for k,kind in pairs(loot) do
+        assert(loot[170*170-1-k]==kind)
+        total = total+1
     end
-    local tank = actor("tank",400,400,{})
+    assert(total==14 and bonusCount()==10 and count("weap_gauss")==1)
+    local gx,gy = tile(objects_of_type("weap_gauss")[1])
+    assert(gx==84.5 and gy==84.5)
+
+    -- Leave one brick standing in each cache, then resume after a save.
+    assert(#caches==10)
+    local centers = {}
+    for i,bricks in ipairs(caches) do
+        assert(#bricks==4)
+        local xmin,ymin,xmax,ymax = 170,170,0,0
+        for j,o in ipairs(bricks) do
+            local x,y = tile(o)
+            xmin,ymin = math.min(xmin,x),math.min(ymin,y)
+            xmax,ymax = math.max(xmax,x),math.max(ymax,y)
+            if j<4 then damage(500,o) end
+        end
+        assert(xmax==xmin+1 and ymax==ymin+1)
+        centers[key(xmin+0.5,ymin+0.5)] = true
+    end
+    assert(bonusCount()==10)
+    save("bridges.sav")
+    load("bridges.sav")
+    for _,o in ipairs(objects_of_type("wall_brick")) do damage(500,o) end
+    assert(bonusCount()==15)
+    local finds = 0
+    for _,kind in ipairs(bonuses) do
+        for _,o in ipairs(objects_of_type(kind)) do
+            local x,y = tile(o)
+            if not loot[key(x,y)] then
+                assert(centers[key(x,y)])
+                centers[key(x,y)] = nil
+                finds = finds+1
+            end
+        end
+    end
+    assert(finds==5)
+    local tank = actor("tank",880,400,{})
     equip(tank,objects_of_type("weap_minigun")[1])
     equip(tank,objects_of_type("weap_gauss")[1])
-    assert(count("weap_minigun")==3)
+    assert(count("weap_minigun")==7)
     kill(tank)
     assert(count("weap_gauss")==0)
     print("FOUR_BRIDGES_OK")

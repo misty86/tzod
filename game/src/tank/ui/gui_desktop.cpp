@@ -188,6 +188,7 @@ Desktop::~Desktop()
 static void DrawBridgeMatch(const DrawingContext *dc, float width, float height)
 {
 	const auto &match = g_level->bridges;
+	const bool fortress = g_level->IsFortressMap();
 	const float center = floorf(width / 2);
 	const auto font = g_texman->FindSprite("font_default");
 	const auto panel = g_texman->FindSprite("scoretbl");
@@ -205,13 +206,28 @@ static void DrawBridgeMatch(const DrawingContext *dc, float width, float height)
 	const int seconds = (int)ceil(match.remaining);
 	char clock[16];
 	sprintf_s(clock, "%02d:%02d", seconds/60, seconds%60);
-	backdrop(4, 366, 34);
-	text(center-113, 11, blue, "Синие " + std::to_string(match.blue));
+	backdrop(4, 366, 48);
 	text(center, 11, seconds <= 30 ? red : 0xffffffff, clock);
-	text(center+113, 11, red, std::to_string(match.red) + " Красные");
+	string_t status = "До " + std::to_string(g_level->GetRoundWinLimit()) + " побед";
+	if( fortress )
+	{
+		const auto *objective = g_level->GetFortressObjective();
+		const int hp = objective ? (int)ceilf(objective->GetHealth()) : 0;
+		text(center-113, 11, blue, "Защита " + std::to_string(match.blue));
+		text(center+113, 11, red, std::to_string(match.red) + " Атака");
+		status += "   Объект " + std::to_string(hp);
+	}
+	else
+	{
+		text(center-113, 11, blue, "Синие " + std::to_string(match.blue));
+		text(center+113, 11, red, std::to_string(match.red) + " Красные");
+	}
+	text(center, 30, 0xffffffff, status);
 	if( match.intermission <= 0 ) return;
 
-	const string_t title = match.winner == 1 ? "Команда синих победила!" :
+	const string_t title = fortress ? (match.winner == Level::FortressDefenders ?
+		"Защитники победили!" : "Захватчики победили!") :
+		match.winner == 1 ? "Команда синих победила!" :
 		match.winner == 2 ? "Команда красных победила!" : "Ничья!";
 	const DWORD tint = match.winner == 1 ? blue : match.winner == 2 ? red : 0xffffffff;
 	const float scale = std::min(2.0f, (width - 40) / (14.0f * title.size()));
@@ -225,7 +241,8 @@ static void DrawBridgeMatch(const DrawingContext *dc, float width, float height)
 		x += 14*scale;
 	}
 	string_t caption = g_level->_limitHit ? "Матч завершён" : "Раунд " + std::to_string(match.round);
-	text(center, top+62, 0xffffffff, caption + "   " + std::to_string(match.blue) + " : " + std::to_string(match.red));
+	caption += "   " + std::to_string(match.blue) + " : " + std::to_string(match.red);
+	text(center, top+62, 0xffffffff, caption);
 }
 
 void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
@@ -234,25 +251,47 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 	g_render->SetMode(RM_INTERFACE);
 
 	const auto &cameras = g_level->GetList(LIST_cameras);
-	const bool shared = g_render->GetWidth() >= int(g_level->_sx) && g_render->GetHeight() >= int(g_level->_sy);
-	int index = 0;
+	const float hudOffset = g_level->bridges.round ? 57.0f : 42.0f;
 	FOREACH( cameras, GC_Camera, camera )
 	{
-		const int slot = index++;
+		if( camera->IsKilled() ) continue;
+		RECT screen;
+		camera->GetScreen(screen);
+		const float center = (screen.left + screen.right) * 0.5f;
+		if( const auto *spectated = camera->GetSpectatedPlayer() )
+		{
+			const auto font = g_texman->FindSprite("font_small");
+			const string_t name = spectated->GetNick();
+			dc->DrawBitmapText(center + 1, screen.top + hudOffset + 1, font, 0xff000000, name, alignTextCT);
+			dc->DrawBitmapText(center, screen.top + hudOffset, font, 0xffffffff, name, alignTextCT);
+			continue;
+		}
 		GC_Player *player = GetRawPtr(camera->GetPlayer());
 		if( !player || !player->GetVehicle() ) continue;
 		const int seconds = player->GetVehicle()->GetSelfDestructSecondsLeft();
 		if( seconds <= 0 ) continue;
 
-		RECT screen;
-		camera->GetScreen(screen);
-		const float center = shared ? (slot + 0.5f) / cameras.size() : 0.5f;
-		dc->DrawBitmapText(screen.left + center * (screen.right - screen.left), screen.top + 42.0f,
+		dc->DrawBitmapText(center, screen.top + hudOffset,
 			g_texman->FindSprite("font_digits_red"), 0xffffffff, std::to_string(seconds), alignTextCT);
 	}
 
 	if( g_level->bridges.round ) DrawBridgeMatch(dc, GetWidth(), GetHeight());
 	Window::DrawChildren(dc, sx, sy);
+}
+
+bool Desktop::OnMouseDown(float x, float y, int button)
+{
+	if( button != 1 || g_level->GetEditorMode() || !IsGameInFocus() ) return false;
+
+	const POINT cursor = {static_cast<LONG>(x), static_cast<LONG>(y)};
+	FOREACH(g_level->GetList(LIST_cameras), GC_Camera, camera)
+	{
+		if( camera->IsKilled() ) continue;
+		RECT screen;
+		camera->GetScreen(screen);
+		if( PtInRect(&screen, cursor) && camera->CycleSpectatedPlayer() ) return true;
+	}
+	return false;
 }
 
 void Desktop::OnEditorModeChanged(bool editorMode)
@@ -263,6 +302,23 @@ void Desktop::OnEditorModeChanged(bool editorMode)
 	{
 		GetManager()->SetFocusWnd(_editor);
 	}
+}
+
+bool Desktop::OnMouseWheel(float x, float y, float steps)
+{
+	if( g_level->GetEditorMode() || !IsGameInFocus() ) return false;
+
+	const POINT cursor = {static_cast<LONG>(x), static_cast<LONG>(y)};
+	FOREACH(g_level->GetList(LIST_cameras), GC_Camera, camera)
+	{
+		if( camera->IsKilled() ) continue;
+		RECT screen;
+		camera->GetScreen(screen);
+		if( !PtInRect(&screen, cursor) ) continue;
+		camera->ZoomByWheel(steps);
+		return true;
+	}
+	return false;
 }
 
 void Desktop::ShowConsole(bool show)
@@ -361,6 +417,7 @@ bool Desktop::OnFocus(bool focus)
 
 void Desktop::OnSize(float width, float height)
 {
+	if( g_level && g_render ) GC_Camera::UpdateLayout();
 	_editor->Resize(GetWidth(), GetHeight());
 	_con->Resize(GetWidth() - 20, floorf(GetHeight() * 0.5f + 0.5f));
 	_fps->Move(1, GetHeight() - 1);

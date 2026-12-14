@@ -75,6 +75,7 @@ class Level
 	ObjectList _objectLists[GLOBAL_LIST_COUNT];
 	std::set<IEditorModeListener*> _editorModeListeners;
 	bool    _modeEditor;
+	unsigned int _explorationRevision = 0;
 
 public:
 
@@ -157,6 +158,7 @@ public:
 
 	void Resize(int X, int Y);
 	void Clear();
+	unsigned int GetExplorationRevision() const { return _explorationRevision; }
 
 	void HitLimit();
 
@@ -168,9 +170,10 @@ public:
 	void init_newdm(const SafePtr<FS::Stream> &s, unsigned long seed);
 	struct BridgeMatch
 	{
-		static constexpr int WinsToFinish = 10;
+		static constexpr int TeamSize = 8;
+		static constexpr int PlayerCount = 2 * TeamSize;
 		static constexpr int RoundSeconds = 5 * 60;
-		bool Finished() const { return blue >= WinsToFinish || red >= WinsToFinish; }
+		bool Finished(int wins) const { return blue >= wins || red >= wins; }
 
 		int round = 0;
 		int blue = 0, red = 0;
@@ -180,6 +183,12 @@ public:
 		bool spawning = false;
 	};
 	BridgeMatch bridges;
+	static constexpr int FortressDefenders = 1;
+	static constexpr int FortressAttackers = 2;
+	bool IsFortressMap() const;
+	GC_RigidBodyStatic *GetFortressObjective() const;
+	bool HasTeamRounds() const;
+	int GetRoundWinLimit() const;
 	int MapPlayerLimit() const;
 	void PrepareMapRoster();
 	void PrepareBridgeRoster();
@@ -248,7 +257,8 @@ public:
 		float exit;
 	};
 
-	GC_RigidBodyStatic* TraceNearest( Grid<ObjectList> &list,
+	bool HasLineOfSight(const vec2d &eye, const vec2d &target, const GC_RigidBodyStatic *ignore = nullptr) const;
+	GC_RigidBodyStatic* TraceNearest( const Grid<ObjectList> &list,
 	                             const GC_RigidBodyStatic* ignore,
 	                             const vec2d &x0,      // координаты начала
 	                             const vec2d &a,       // направление
@@ -261,7 +271,7 @@ public:
 	               std::vector<CollisionPoint> &result) const;
 
 	template<class SelectorType>
-	void RayTrace(Grid<ObjectList> &list, SelectorType &s) const;
+	void RayTrace(const Grid<ObjectList> &list, SelectorType &s) const;
 
 
 	//
@@ -297,7 +307,7 @@ public:
 
 
 template<class SelectorType>
-void Level::RayTrace(Grid<ObjectList> &list, SelectorType &s) const
+void Level::RayTrace(const Grid<ObjectList> &list, SelectorType &s) const
 {
 	//
 	// overlap line

@@ -73,7 +73,7 @@ void ScoreTable::DrawChildren(const DrawingContext *dc, float sx, float sy) cons
 		dc->DrawBitmapText(sx + SCORE_LIMITS_LEFT, sy + SCORE_TIMELIMIT_TOP, _font, 0xffffffff, text);
 	}
 
-	if( !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() )
+	if( !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() > 0 )
 	{
 		int scoreleft = g_conf.sv_fraglimit.GetInt() - max_score;
 		if( scoreleft > 0 )
@@ -81,6 +81,24 @@ void ScoreTable::DrawChildren(const DrawingContext *dc, float sx, float sy) cons
 		else
 			wsprintf(text, g_lang.score_frag_limit_hit.Get().c_str());
 		dc->DrawBitmapText(sx + SCORE_LIMITS_LEFT, sy + SCORE_FRAGLIMIT_TOP, _font, 0xffffffff, text);
+	}
+
+	if( g_level->bridges.round )
+	{
+		// One column per team, still ordered by score within each column.
+		const size_t font = g_texman->FindSprite("font_small");
+		int rows[2] = {};
+		for( auto player : players )
+		{
+			const int side = player->GetTeam() - 1;
+			if( side < 0 || side > 1 || player->IsAbsent() ) continue;
+			const float x = sx + side * GetWidth() / 2;
+			const float y = sy + SCORE_NAMES_TOP + 20 * rows[side]++;
+			const DWORD color = side == 0 ? 0xff81caff : 0xffff9084;
+			dc->DrawBitmapText(x + 16, y, font, color, player->GetNick().substr(0, 30));
+			dc->DrawBitmapText(x + GetWidth()/2 - 16, y, font, color, std::to_string(player->GetScore()), alignTextRT);
+		}
+		return;
 	}
 
 	float h = dc->GetCharHeight(_font);

@@ -51,6 +51,8 @@ enum enumZOrder
 
 #define MAX_TIMELIMIT   1000
 #define MAX_FRAGLIMIT   10000
+#define DEFAULT_ROUND_WINS  10
+#define MAX_ROUND_WINS      10000
 
 #define MAX_NETWORKSPEED    60
 #define MIN_NETWORKSPEED    10

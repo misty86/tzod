@@ -13,7 +13,8 @@ namespace UI
 ///////////////////////////////////////////////////////////////////////////////
 
 // creates g_server for the map (file name without extension); shows a message box and returns false on error
-bool StartHostedGame(const string_t &mapName, int fragLimit, int timeLimit, int svFps, bool nightMode, const SafePtr<LobbyClient> &announcer);
+bool StartHostedGame(const string_t &mapName, int fragLimit, int timeLimit, int roundWins,
+	int svFps, bool nightMode, const SafePtr<LobbyClient> &announcer);
 
 // forward declarations
 class ListDataSourceMaps;
@@ -28,6 +29,11 @@ class CreateServerDlg : public Dialog
 	Edit      *_gameSpeed;
 	Edit      *_fragLimit;
 	Edit      *_timeLimit;
+	Text      *_fragLimitLabel;
+	Text      *_timeLimitLabel;
+	Text      *_noLimitsLabel;
+	Text      *_roundWinsLabel;
+	Edit      *_roundWins;
 	Edit      *_svFps;
 //	Edit      *_svLatency;
 
@@ -43,6 +49,7 @@ protected:
 	void OnOK();
 	void OnCancel();
 	void OnLobbyEnable();
+	void OnSelectMap(int index);
 	virtual void OnCloseChild(int result);
 };
 

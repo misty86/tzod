@@ -30,6 +30,7 @@
 #include "GameClasses.h"
 #include "Camera.h"
 #include "vehicle.h"
+#include "Weapons.h"
 #include "indicators.h"
 #include "particles.h"
 #include "Sound.h"
@@ -167,7 +168,7 @@ void GC_Player::UpdateSkin()
 void GC_Player::SetScore(int score)
 {
 	_score = score;
-	if( !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() )
+	if( !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() > 0 )
 	{
 		if( _score >= g_conf.sv_fraglimit.GetInt() )
 		{
@@ -197,7 +198,7 @@ void GC_Player::TimeStepFixed(float dt)
 	}
 }
 
-void GC_Player::SpawnVehicle()
+void GC_Player::SpawnVehicle(ObjectType weaponType)
 {
 	assert(!GetVehicle());
 	_timeRespawn = PLAYER_RESPAWNTIME;
@@ -273,6 +274,16 @@ void GC_Player::SpawnVehicle()
 	_vehicle->Subscribe(NOTIFY_OBJECT_KILL, this, (NOTIFYPROC) &GC_Player::OnVehicleKill);
 
 	_vehicle->ResetClass();
+
+	if( weaponType == INVALID_OBJECT_TYPE && g_level->bridges.round && g_level->IsFortressMap() )
+		weaponType = GC_Weap_AutoCannon::GetTypeStatic();
+	if( weaponType != INVALID_OBJECT_TYPE )
+	{
+		const auto &pos = _vehicle->GetPos();
+		auto *weapon = static_cast<GC_Weapon*>(g_level->CreateObject(weaponType, pos.x, pos.y));
+		weapon->DisableRespawn();
+		weapon->Attach(GetVehicle());
+	}
 
 	UpdateSkin();
 	OnRespawn();

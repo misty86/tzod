@@ -108,11 +108,12 @@ private:
 
 	virtual void DrawLines(const MyLine *lines, size_t count);
 
+	bool HasStencil() const override { return _hasStencil; }
 	virtual void ShadowsBegin();
 	virtual void ShadowsUnmark();
 	virtual void ShadowsEnd();
-	virtual void ShadowsOff();
-	virtual void ShadowsDarken();
+	void ShadowsOff() override;
+	void SetShadowTest(ShadowTest test) override;
 	virtual void OnActivateApp(bool active);
 	virtual void BlurLight(float step);
 
@@ -488,44 +489,20 @@ void RenderOpenGL::ShadowsEnd()
 
 void RenderOpenGL::ShadowsOff()
 {
-	if( !_hasStencil )
-		return;
-	Flush();
-	glDisable(GL_STENCIL_TEST);
+	SetShadowTest(ShadowTest::Disabled);
 }
 
-void RenderOpenGL::ShadowsDarken()
+void RenderOpenGL::SetShadowTest(ShadowTest test)
 {
-	if( !_hasStencil )
-		return;
+	if( !_hasStencil ) return;
 	Flush();
-
-	int w = GetViewportWidth();
-	int h = GetViewportHeight();
-	glMatrixMode(GL_PROJECTION);
-	glPushMatrix();
-	glLoadIdentity();
-	glOrtho(0, w, 0, h, -1, 1);
-	glMatrixMode(GL_MODELVIEW);
-	glPushMatrix();
-	glLoadIdentity();
-
-	glStencilFunc(GL_EQUAL, _shadowId, 0xff);
-	glBlendFunc(GL_ZERO, GL_ZERO); // alpha 0: no light at all
-	glBegin(GL_QUADS);
-	glVertex2f(0, 0);
-	glVertex2f((float) w, 0);
-	glVertex2f((float) w, (float) h);
-	glVertex2f(0, (float) h);
-	glEnd();
-
-	glPopMatrix();
-	glMatrixMode(GL_PROJECTION);
-	glPopMatrix();
-	glMatrixMode(GL_MODELVIEW);
-
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE); // RM_LIGHT
-	glDisable(GL_STENCIL_TEST);
+	if( test == ShadowTest::Disabled )
+		glDisable(GL_STENCIL_TEST);
+	else
+	{
+		glEnable(GL_STENCIL_TEST);
+		glStencilFunc(test == ShadowTest::Occluded ? GL_EQUAL : GL_NOTEQUAL, _shadowId, 0xff);
+	}
 }
 
 void RenderOpenGL::BlurLight(float step)
@@ -634,9 +611,25 @@ void RenderOpenGL::SetMode(const RenderMode mode)
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 		break;
 
+	case RM_NIGHT_TERRAIN:
+		// Destination alpha starts as the light level. Each terrain sprite fills
+		// the remaining darkness and consumes its share of that space.
+		glEnable(GL_TEXTURE_2D);
+		glBlendFunc(GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		break;
+
+	case RM_MEMORY_UNLIT:
+		glEnable(GL_TEXTURE_2D);
+		glBlendFunc(GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+		break;
+
 	case RM_INTERFACE:
 		SetViewport(NULL);
 		Camera(NULL, 0, 0, 1, 0);
+		[[fallthrough]];
+	case RM_MEMORY:
 		glEnable(GL_TEXTURE_2D);
 		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -688,6 +681,17 @@ void RenderOpenGL::Flush()
 {
 	if( _iaSize )
 	{
+		if( _mode == RM_NIGHT_TERRAIN )
+		{
+			constexpr float brightness = 0.22f;
+			for( size_t i = 0; i < _vaSize; ++i )
+			{
+				auto &color = _VertexArray[i].color;
+				color.r *= brightness;
+				color.g *= brightness;
+				color.b *= brightness;
+			}
+		}
 		glDrawElements(GL_TRIANGLES, _iaSize, GL_UNSIGNED_SHORT, _IndexArray);
 		_vaSize = _iaSize = 0;
 	}

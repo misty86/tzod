@@ -82,6 +82,7 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 	VAR_FLOAT(  cl_speed,           100 ) // percent
 	VAR_FLOAT(  cl_timelimit,         7 ) // minutes
 	VAR_INT(    cl_fraglimit,        21 )
+	VAR_INT(    cl_round_wins, DEFAULT_ROUND_WINS )
 	VAR_BOOL(   cl_nightmode,     false )
 	VAR_STR(    cl_server,  "localhost" )
 	VAR_FLOAT(  cl_latency,           0 )
@@ -91,8 +92,9 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 	VAR_REFLECTION( cl_playerinfo, ConfPlayerLocal )
 
 	// sound
-	VAR_INT( s_volume,      DSBVOLUME_MAX )
-	VAR_INT( s_musicvolume,         -2500 )  HELPSTRING("hundredths of dB: 0 - full, -10000 - silent")
+	// 15% on the volume sliders: int(2171 * log(0.01 + 0.15)).
+	VAR_INT( s_volume,              -3978 )
+	VAR_INT( s_musicvolume,         -3978 )  HELPSTRING("hundredths of dB: 0 - full, -10000 - silent")
 	VAR_INT( s_maxchanels,             16 )
 	VAR_INT( s_buffer,               1000 )
 

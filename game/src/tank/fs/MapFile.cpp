@@ -214,6 +214,18 @@ void MapFile::ReadString(string_t &value)
 	value.assign(tmp.begin(), tmp.end());
 }
 
+bool MapFile::HasRoundSettings() const
+{
+	int rounds = 0;
+	if( getMapAttribute("round_based", rounds) && rounds ) return true;
+
+	// Maps shipped before the round setting was added have only an initializer.
+	string_t init;
+	return getMapAttribute("on_init", init) &&
+		(init.find("require(\"four_bridges\")") != string_t::npos ||
+		 init.find("require(\"fortress\")") != string_t::npos);
+}
+
 bool MapFile::getMapAttribute(const string_t &name, int &value) const
 {
 	std::map<string_t, int>::const_iterator it = _mapAttrs.attrs_int.find(name);

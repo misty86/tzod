@@ -4,6 +4,7 @@
 
 #include "UserObjects.h"
 #include "GameClasses.h"
+#include "Player.h"
 
 #include "level.h"
 
@@ -49,6 +50,14 @@ void GC_UserObject::OnDestroy()
 {
 	new GC_Boom_Big(GetPos(), NULL);
 	GC_RigidBodyStatic::OnDestroy();
+}
+
+bool GC_UserObject::TakeDamage(float damage, const vec2d &hit, GC_Player *from)
+{
+	if( damage > 0 && from && from->GetTeam() == Level::FortressDefenders &&
+		this == g_level->GetFortressObjective() && g_level->IsFortressMap() )
+		return false;
+	return GC_RigidBodyStatic::TakeDamage(damage, hit, from);
 }
 
 void GC_UserObject::MapExchange(MapFile &f)

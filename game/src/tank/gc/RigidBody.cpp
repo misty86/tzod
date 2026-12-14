@@ -1205,6 +1205,17 @@ void GC_Water::Serialize(SaveFile &f)
 
 void GC_Water::Draw() const
 {
+	// A continuous 8x8 surface uses world coordinates instead of shore sprites.
+	constexpr int tiles = 8;
+	if( GetFrameCount() == tiles * tiles )
+	{
+		const vec2d pos = GetPosPredicted();
+		const unsigned column = unsigned(int(pos.x / CELL_SIZE)) % tiles;
+		const unsigned row = unsigned(int(pos.y / CELL_SIZE)) % tiles;
+		g_texman->DrawSprite(GetTexture(), row * tiles + column, 0xffffffff, pos.x, pos.y, GetDirection());
+		return;
+	}
+
 	static const float dx[8]   = { 32, 32,  0,-32,-32,-32,  0, 32 };
 	static const float dy[8]   = {  0, 32, 32, 32,  0,-32,-32,-32 };
 	static const int frames[8] = {  5,  8,  7,  6,  3,  0,  1,  2 };
