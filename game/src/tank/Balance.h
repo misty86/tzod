@@ -55,6 +55,7 @@
 	X(rockets_health,       0.85f,   "Ракеты: HP стандартного танка с ними, x base_health") \
 	X(rockets_damage,           1,   "Ракеты: урон взрыва, x base_damage") \
 	X(rockets_speed,          750,   "Ракеты: скорость полёта (и у турелей)") \
+	X(rockets_range,          24,   "Ракеты: дальность полёта (в клетках)") \
 	X(rockets_reload,           2,   "Ракеты: перезарядка, с") \
 	X(rockets_homing,         600,   "Ракеты: сила самонаведения") \
 	X(rockets_homing_time,      4,   "Ракеты: сколько секунд наводятся на цель") \
@@ -63,15 +64,18 @@
 	X(autocannon_health,     0.8f,   "Автопушка: HP стандартного танка с ней, x base_health") \
 	X(autocannon_damage,     0.3f,   "Автопушка: урон снаряда, x base_damage") \
 	X(autocannon_speed,      1800,   "Автопушка: скорость снаряда") \
+	X(autocannon_range,       18,   "Автопушка: дальность полёта (в клетках)") \
 	X(autocannon_reload,     3.7f,   "Автопушка: перезарядка обоймы, с") \
 	X(cannon_health,        1.25f,   "Тяжёлая пушка: HP стандартного танка с ней, x base_health") \
 	X(cannon_damage,         1.2f,   "Тяжёлая пушка: урон снаряда, x base_damage") \
 	X(cannon_speed,          1400,   "Тяжёлая пушка: скорость снаряда (и у турелей)") \
+	X(cannon_range,           30,   "Тяжёлая пушка: дальность полёта (в клетках)") \
 	X(cannon_reload,         0.9f,   "Тяжёлая пушка: перезарядка, с") \
 	X(cannon_recoil,           80,   "Тяжёлая пушка: отдача при выстреле (с усилителем её нет)") \
 	X(plazma_health,            1,   "Плазма: HP стандартного танка с ней, x base_health") \
 	X(plazma_damage,         0.6f,   "Плазма: урон заряда, x base_damage") \
 	X(plazma_speed,           800,   "Плазма: скорость заряда") \
+	X(plazma_range,           14,   "Плазма: дальность полёта (в клетках)") \
 	X(plazma_reload,         0.3f,   "Плазма: перезарядка, с") \
 	X(gauss_health,          0.7f,   "Гаусс: HP стандартного танка с ним, x base_health") \
 	X(gauss_damage,          1.2f,   "Гаусс: урон луча, x base_damage") \
@@ -80,6 +84,7 @@
 	X(gauss_reload,          1.3f,   "Гаусс: перезарядка, с") \
 	X(ram_health,            3.5f,   "Таран: HP стандартного танка с ним, x base_health") \
 	X(ram_damage,               2,   "Таран: урон пламени двигателя в секунду, x base_damage") \
+	X(ram_range,          1.5625f,   "Таран: длина струи двигателя (в клетках)") \
 	X(ram_percussion,          30,   "Таран: сила удара (с усилителем вдвое)") \
 	X(ram_mass_factor,          2,   "Таран: множитель массы танка") \
 	X(ram_power_factor,         2,   "Таран: множитель тяги танка") \
@@ -90,6 +95,7 @@
 	X(bfg_health,            1.1f,   "BFG: HP стандартного танка с ним, x base_health") \
 	X(bfg_damage,            1.2f,   "BFG: урон шара в секунду (по радиусу), x base_damage") \
 	X(bfg_speed,              500,   "BFG: скорость шара") \
+	X(bfg_range,              16,   "BFG: дальность полёта (в клетках)") \
 	X(bfg_reload,            1.1f,   "BFG: перезарядка, с") \
 	X(bfg_radius,             200,   "BFG: радиус поражения шара") \
 	X(bfg_homing,             500,   "BFG: сила наведения шара") \
@@ -99,10 +105,12 @@
 	X(ripper_damage_max,    0.56f,   "Рипер: урон диска, максимум, x base_damage") \
 	X(ripper_damage_fade,   0.06f,   "Рипер: потеря урона за каждый отскок, x base_damage") \
 	X(ripper_speed,          2000,   "Рипер: скорость диска") \
+	X(ripper_range,           22,   "Рипер: дальность полёта (в клетках)") \
 	X(ripper_reload,         0.5f,   "Рипер: перезарядка, с") \
 	X(minigun_health,       0.65f,   "Пулемёт: HP стандартного танка с ним, x base_health") \
 	X(minigun_damage,       0.08f,   "Пулемёт: урон пули (и у турелей), x base_damage") \
 	X(minigun_speed,         4000,   "Пулемёт: скорость пули (и у турелей)") \
+	X(minigun_range,           8,   "Пулемёт: дальность полёта (в клетках)") \
 	X(minigun_reload,       0.03f,   "Пулемёт: интервал между пулями, с") \
 	X(minigun_relax,            3,   "Пулемёт: за сколько секунд стрельбы разброс максимален") \
 	X(minigun_mass_factor,   0.7f,   "Пулемёт: множитель массы танка") \
@@ -110,6 +118,7 @@
 	X(zippo_damage,       0.084f,   "Огнемёт: урон горения в секунду (по радиусу), x base_damage") \
 	X(zippo_damage_hit,   0.024f,   "Огнемёт: урон прямого попадания искры, x base_damage") \
 	X(zippo_speed,            600,   "Огнемёт: скорость пламени") \
+	X(zippo_range,             10,   "Огнемёт: дальность полёта (в клетках)") \
 	X(zippo_reload,         0.02f,   "Огнемёт: интервал выпуска пламени, с") \
 	X(zippo_relax,              1,   "Огнемёт: за сколько секунд разгорается в полную силу") \
 	X(zippo_length,             1,   "Огнемёт: длина струи (время жизни пламени), множитель") \

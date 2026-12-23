@@ -126,6 +126,18 @@ public:
 
 ///////////////////////////////////////////////////////////////////////////////
 
+class GC_pu_Ammo : public GC_Pickup
+{
+	DECLARE_SELF_REGISTRATION(GC_pu_Ammo);
+public:
+	int contents[10] = {};
+	GC_pu_Ammo(float x,float y);
+	GC_pu_Ammo(FromFile);
+	virtual const float& GetDefaultRespawnTime() const { return bal::health_respawn; }
+	virtual void Attach(GC_Actor *actor);
+	virtual void Serialize(SaveFile &f);
+};
+
 class GC_pu_Health : public GC_Pickup
 {
 	DECLARE_SELF_REGISTRATION(GC_pu_Health);

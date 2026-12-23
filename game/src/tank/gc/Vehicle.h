@@ -84,6 +84,16 @@ protected:
 	SafePtr<GC_VehicleVisualDummy> _visual;
 
 public:
+	static constexpr int AmmoTypes = 10;
+	int battleAmmo[AmmoTypes] = {};
+	vec2d lastTread = vec2d(-1,-1);
+	int battleDamage = 0, battleArmor = 0, battleSpeed = 0;
+	static int AmmoIndex(GC_Weapon *weapon);
+	static const char *AmmoName(int index);
+	static int AmmoPack(int index);
+	GC_Weapon *BattleWeaponInReach() const;
+	bool HasBattleAmmo() const;
+	bool SpendAmmo(GC_Weapon *weapon, int amount = 1);
 	VehicleState _stateReal;
 	VehicleState _statePredicted;
 

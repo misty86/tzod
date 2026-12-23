@@ -58,6 +58,12 @@ protected:
 	virtual void OnDie();
 
 public:
+	struct BattleResult
+	{
+		int place = 0, kills = 0;
+		float damage = 0, seconds = 0;
+	} battleResult;
+
 	GC_Vehicle* GetVehicle() const { return GetRawPtr(_vehicle); }
 
 	void SetSkin(const string_t &skin);
@@ -149,6 +155,7 @@ class GC_PlayerLocal : public GC_PlayerHuman
 
 	mutable bool _lastLightKeyState;
 	bool _lastSelfDestructKeyState = false;
+	bool _lastPickupKeyState = false;
 	mutable bool _lastLightsState;
 
 protected:
@@ -173,6 +180,7 @@ public:
 	virtual ~GC_PlayerLocal();
 
 	void SelectFreeProfile();
+	int GetPickupKey() const { return _keyPickup; }
 	bool IsAimToMouse() const { return _aimToMouse; }
 	void ReadControllerStateAndStepPredicted(VehicleState &vs, float dt);
 	void DiscardBridgeInput() { if( !_stateHistory.empty() ) _stateHistory.pop_front(); }

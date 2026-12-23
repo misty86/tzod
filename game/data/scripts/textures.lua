@@ -155,6 +155,8 @@ return {
    }
 },
 {
+   file="textures/items/ammo.tga", content={pu_ammo={}} },
+{
    file="textures/items/powerups.tga",
    content={
      pu_health={left=0, top=192, right=64, bottom=256, xframes=4, yframes=4},

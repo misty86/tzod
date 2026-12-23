@@ -24,8 +24,12 @@
 #include "gc/Camera.h"
 #include "gc/Player.h"
 #include "gc/Vehicle.h"
+#include "gc/Weapons.h"
+#include "gc/GameClasses.h"
+#include "gc/crate.h"
 #include "macros.h"
 #include "Level.h"
+#include "KeyMapper.h"
 #include "WorldView.h"
 #include "script.h"
 
@@ -245,6 +249,65 @@ static void DrawBridgeMatch(const DrawingContext *dc, float width, float height)
 	text(center, top+62, 0xffffffff, caption);
 }
 
+static void DrawBattleBeacon(const LogicalTexture &pixel, float x, float y, float side)
+{
+	const float u = (pixel.uvLeft + pixel.uvRight) * 0.5f;
+	const float v = (pixel.uvTop + pixel.uvBottom) * 0.5f;
+	const float radius = std::clamp(side * 0.011f, 6.0f, 10.0f);
+	const float pulse = 3.2f + 0.55f * sinf(g_level->_time * 4.0f);
+	// A dark outline keeps the white core legible over snow. Fade the
+	// outer halo to transparent using premultiplied vertex colours.
+	const float radii[] = {0, radius-1, radius, radius+2, radius+3, radius*pulse};
+	const DWORD colors[] = {0xffffffff,0xffffffff,0xff302414,0xff302414,0xc0c0b780,0};
+	constexpr int segments = 32;
+	vec2d a(1,0);
+	for (int i = 1; i <= segments; ++i)
+	{
+		const vec2d b(i * PI2 / segments);
+		auto point = [&](vec2d dir, int j)
+		{
+			return MyVertex{x + dir.x*radii[j], y + dir.y*radii[j], 0, colors[j], u, v};
+		};
+		for (int j = 1; j < 6; ++j)
+		{
+			auto *q = g_render->DrawQuad(pixel.dev_texture);
+			q[0] = point(a, j-1);
+			q[1] = point(a, j);
+			q[2] = point(b, j);
+			q[3] = point(b, j-1);
+		}
+		a = b;
+	}
+}
+
+static void DrawBattleCountdown(const DrawingContext *dc, float center)
+{
+	const float left = Level::BattleTruceSeconds - g_level->_time;
+	if (left > 5 || left <= -1.5f || g_level->_limitHit) return;
+
+	const bool fire = left <= 0;
+	const int seconds = int(ceilf(left));
+	const string_t label = fire ? "ОГОНЬ!!!" : std::to_string(seconds);
+	const auto font = g_texman->FindSprite("font_default");
+	const auto panel = g_texman->FindSprite("scoretbl");
+	const DWORD color = fire ? 0xff63c5ff : 0xffffffff;
+	const float progress = fire ? 1 + left / 1.5f : 1 + left - seconds;
+	const float scale = 2.0f + 0.45f * powf(progress, 5);
+	const float width = fire ? 306.0f : 86.0f;
+	FRECT box = {center - width/2, 42, center + width/2, 106};
+	dc->DrawSprite(&box, panel, 0xee211c17, 0);
+	FRECT bar = {box.left, 103, box.left + width * progress, 106};
+	dc->DrawSprite(&bar, panel, 0xff48baff, 0);
+	float x = center - 7 * scale * label.size();
+	const float y = 73 - 10 * scale;
+	for (unsigned char c : label)
+	{
+		FRECT glyph = {x, y, x + 15*scale, y + 20*scale};
+		dc->DrawSprite(&glyph, font, color, c-32);
+		x += 14*scale;
+	}
+}
+
 void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 {
 	g_worldView->Render(*g_level);
@@ -276,6 +339,167 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 	}
 
 	if( g_level->bridges.round ) DrawBridgeMatch(dc, GetWidth(), GetHeight());
+	if (g_level->IsBattleRoyale() && !g_level->GetEditorMode())
+	{
+		const float center = GetWidth()/2;
+		const auto font = g_texman->FindSprite("font_default");
+		const auto panel = g_texman->FindSprite("scoretbl");
+		int seconds = std::max(0, int(ceil(Level::BattleDuration-g_level->_time)));
+		int count = 0;
+		string_t winner;
+		FOREACH(g_level->GetList(LIST_players), GC_Player, player)
+			if (player->GetVehicle()) { ++count; winner = player->GetNick(); }
+		char clock[32];
+		sprintf_s(clock, "%02d:%02d  |  %d/32", seconds/60, seconds%60, count);
+		FRECT box = {center-130, 4, center+130, 35};
+		dc->DrawSprite(&box, panel, 0xee29231e, 0);
+		dc->DrawBitmapText(center, 10, font, 0xffffffff, clock, alignTextCT);
+		FOREACH(g_level->GetList(LIST_players), GC_Player, p)
+		{
+			auto *local = dynamic_cast<GC_PlayerLocal*>(p);
+			if (!local) continue;
+			const auto &result = p->battleResult;
+			if (result.place)
+			{
+				FRECT stats = {8,8,232,140};
+				dc->DrawSprite(&stats,g_texman->FindSprite("royale_pixel"),0xe0251c15,0);
+				char summary[200];
+				const int survived = int(result.seconds);
+				sprintf_s(summary, "Место  %d / 32\n\nУбийства  %d\nУрон  %.0f\nВремя  %02d:%02d",
+					result.place, result.kills, result.damage, survived/60, survived%60);
+				dc->DrawBitmapText(20,21,font,0xffffffff,summary);
+				break;
+			}
+			if (!p->GetVehicle()) continue;
+			auto v=p->GetVehicle();
+			const int nearby = GC_Vehicle::AmmoIndex(v->BattleWeaponInReach());
+			if (nearby >= 0 && !g_level->_limitHit)
+			{
+				const string_t action = v->GetWeapon() ? "Сменить на " : "Взять ";
+				const string_t hint = "[" + GetKeyName(local->GetPickupKey()) + "] " + action + GC_Vehicle::AmmoName(nearby);
+				const float width = 14 * hint.size() + 32;
+				FRECT prompt = {center-width/2, GetHeight()-88, center+width/2, GetHeight()-50};
+				dc->DrawSprite(&prompt, panel, 0xee29231e, 0);
+				dc->DrawBitmapText(center, GetHeight()-79, font, 0xffffffff, hint, alignTextCT);
+			}
+			int current=GC_Vehicle::AmmoIndex(v->GetWeapon());
+			FRECT inventory={8,8,232,226};
+			dc->DrawSprite(&inventory,panel,0xc0252525,0);
+			dc->DrawBitmapText(16,14,font,0xffffffff,current>=0 ? string_t(GC_Vehicle::AmmoName(current))+"  "+std::to_string(v->battleAmmo[current]) : "Unarmed");
+			for(int i=0;i<GC_Vehicle::AmmoTypes;++i)
+				dc->DrawBitmapText(16,36+i*18,font,i==current?0xff80e0ff:0xffdddddd,string_t(GC_Vehicle::AmmoName(i))+"  "+std::to_string(v->battleAmmo[i]));
+			FRECT boosts={8,230,232,308};
+			dc->DrawSprite(&boosts,panel,0xc0252525,0);
+			char values[120];
+			sprintf_s(values,"Урон      +%d%%\nБроня     +%d%%\nСкорость  +%d%%",
+				v->battleDamage*10,v->battleArmor*10,v->battleSpeed*10);
+			dc->DrawBitmapText(16,239,font,0xffffffff,values);
+			break;
+		}
+		if (g_level->_limitHit)
+			dc->DrawBitmapText(center, GetHeight()/2, font, 0xffffffff, count==1 ? "Победитель  "+winner : "Ничья", alignTextCT);
+		else for (const auto &drop : g_level->drops)
+		{
+			if (!drop.Active() || g_level->_time >= drop.landing+4) continue;
+			const int left = int(ceilf(drop.landing-g_level->_time));
+			const string_t text = left > 0 ? "Авиасброс через " + std::to_string(left) + " с" : "Груз на земле";
+			FRECT notice = {center-162,40,center+162,92};
+			dc->DrawSprite(&notice,panel,0xee29231e,0);
+			dc->DrawBitmapText(center,46,font,0xffffffff,text,alignTextCT);
+			dc->DrawBitmapText(center,66,font,0xffffffff,"[Tab]  Найти груз",alignTextCT);
+		}
+		if (g_env.envInputs.IsKeyPressed(DIK_TAB))
+		{
+			const auto pixel = g_texman->FindSprite("royale_pixel");
+			float side = std::min(GetWidth(), GetHeight())*0.75f;
+			float left = center-side/2, top = (GetHeight()-side)/2;
+			FRECT map = {left,top,left+side,top+side};
+			dc->DrawSprite(&map,pixel,0xff252525,0);
+			const float scale = side / g_level->_sx;
+			auto toMap = [&](FRECT r)
+			{
+				return FRECT{left+r.left*scale,top+r.top*scale,left+r.right*scale,top+r.bottom*scale};
+			};
+			const FRECT safe = toMap(g_level->BattleArea());
+			dc->DrawSprite(&safe,pixel,0xff66804a,0);
+			for (const auto &region : Level::battleRegions)
+			{
+				const FRECT area = g_level->BattleBounds(region);
+				FRECT rect = {
+					std::max(safe.left, left + area.left * scale),
+					std::max(safe.top, top + area.top * scale),
+					std::min(safe.right, left + area.right * scale),
+					std::min(safe.bottom, top + area.bottom * scale)
+				};
+				if (rect.left < rect.right && rect.top < rect.bottom)
+					dc->DrawSprite(&rect, pixel, region.mapColor, 0);
+			}
+			FOREACH(g_level->GetList(LIST_objects), GC_Object, object)
+			{
+				if(object->IsKilled()) continue;
+				DWORD tint=0;
+				if(dynamic_cast<GC_Wall*>(object)) tint=0xff434039;
+				else if(dynamic_cast<GC_Crate*>(object)) tint=0xff4076ab;
+				else if(dynamic_cast<GC_Water*>(object)) tint=0xffb77939;
+				else if(dynamic_cast<GC_Wood*>(object)) tint=0xff284f34;
+				if(!tint) continue;
+				const auto pos=static_cast<GC_Actor*>(object)->GetPos();
+				float x=left+side*pos.x/g_level->_sx, y=top+side*pos.y/g_level->_sy;
+				if(x<safe.left || y<safe.top || x>=safe.right || y>=safe.bottom) continue;
+				float tile=std::max(1.0f,scale*CELL_SIZE);
+				FRECT cell={x-tile/2,y-tile/2,x+tile/2,y+tile/2};
+				dc->DrawSprite(&cell,pixel,tint,0);
+			}
+			auto fill = [&](FRECT r, DWORD color) { dc->DrawSprite(&r, pixel, color, 0); };
+			if (g_level->_time >= Level::BattleShrinkStart && safe.right-safe.left > scale*CELL_SIZE*2)
+			{
+				// Forecast 30 seconds ahead, including the shift towards the final junction.
+				int limit = int(g_level->_sx / (2*CELL_SIZE))-1;
+				const int next = int((g_level->_time+30-Level::BattleShrinkStart)/g_level->BattleRingSeconds());
+				const FRECT f = toMap(g_level->BattleArea(std::min(limit,next)));
+				fill({f.left,f.top,f.right,f.top+1},0xff5fe6ff);
+				fill({f.left,f.bottom-1,f.right,f.bottom},0xff5fe6ff);
+				fill({f.left,f.top,f.left+1,f.bottom},0xff5fe6ff);
+				fill({f.right-1,f.top,f.right,f.bottom},0xff5fe6ff);
+			}
+			const struct {const char *name, *label;} sites[] = {
+				{"site_base","Военная база"}, {"site_factory","Завод"}, {"site_fort","Снежный форт"},
+				{"site_village","Деревня"}, {"site_depot","Склад БК"}
+			};
+			const auto siteFont = g_texman->FindSprite("font_small");
+			for (const auto &site : sites)
+			{
+				auto *actor = dynamic_cast<GC_Actor*>(g_level->FindObject(site.name));
+				if (!actor) continue;
+				const float x = left+actor->GetPos().x*scale, y = top+actor->GetPos().y*scale;
+				if (x<safe.left || y<safe.top || x>=safe.right || y>=safe.bottom) continue;
+				const float w = strlen(site.label)*3.0f+5;
+				fill({x-w,y-7,x+w,y+7},0xe0211812);
+				dc->DrawBitmapText(x,y-5,siteFont,0xffffffff,site.label,alignTextCT);
+			}
+			for (const auto &drop : g_level->drops)
+			{
+				if (!drop.Active()) continue;
+				const float x = left + drop.pos.x*scale, y = top + drop.pos.y*scale;
+				const float r = 9+2*sinf(g_level->_time*5);
+				fill({x-r,y-r,x+r,y+r},0x70244870);
+				fill({x-8,y-8,x+8,y+8},0xff151521);
+				fill({x-6,y-6,x+6,y+6},0xff1a8bff);
+				fill({x-1,y-6,x+1,y+6},0xffffffff);
+				fill({x-6,y-2,x+6,y},0xffffffff);
+				fill({x-16,y+11,x+16,y+24},0xee251b12);
+				dc->DrawBitmapText(x,y+12,siteFont,0xffffffff,"Груз",alignTextCT);
+			}
+			FOREACH(g_level->GetList(LIST_players), GC_Player, p)
+			{
+				if (!p->GetVehicle() || !dynamic_cast<GC_PlayerLocal*>(p)) continue;
+				const auto pos = p->GetVehicle()->GetPos();
+				float x=left+side*pos.x/g_level->_sx, y=top+side*pos.y/g_level->_sy;
+				DrawBattleBeacon(dc->Get(pixel), x, y, side);
+			}
+		}
+		DrawBattleCountdown(dc, center);
+	}
 	Window::DrawChildren(dc, sx, sy);
 }
 

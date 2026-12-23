@@ -38,12 +38,41 @@
 #include "gc/RigidBodyDinamic.h"
 #include "gc/Player.h"
 #include "gc/Vehicle.h"
+#include "gc/Weapons.h"
 #include "gc/Sound.h"
 #include "gc/Camera.h"
 
 //#ifdef _DEBUG
 #include "gc/ai.h"
 //#endif
+
+// The final junction marker distinguishes the new layout from old saves.
+// Restore match-only values after the entire object graph has been loaded.
+static void SerializeBattleState(Level &level, SaveFile &f)
+{
+	for (auto &drop : level.drops)
+	{
+		f.Serialize(drop.pos);
+		f.Serialize(drop.landing);
+		f.Serialize(drop.open);
+	}
+	f.Serialize(level._limitHit);
+	FOREACH(level.GetList(LIST_players), GC_Player, player)
+	{
+		if (player->IsKilled()) continue;
+		f.Serialize(player->battleResult);
+		if (auto *tank = player->GetVehicle())
+		{
+			for (int &ammo : tank->battleAmmo) f.Serialize(ammo);
+			f.Serialize(tank->battleDamage);
+			f.Serialize(tank->battleArmor);
+			f.Serialize(tank->battleSpeed);
+		}
+	}
+	FOREACH(level.GetList(LIST_pickups), GC_Pickup, item)
+		if (!item->IsKilled())
+			if (auto *gun = dynamic_cast<GC_Weapon*>(item)) f.Serialize(gun->battlePack);
+}
 
 
 
@@ -188,6 +217,7 @@ void Level::Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsign
 			}
 		}
 
+		if (IsBattleRoyale() && FindObject("battle_final")) SerializeBattleState(*this, f);
 		if( HasTeamRounds() )
 		{
 			f.Serialize(bridges);
@@ -388,6 +418,7 @@ void Level::Serialize(const SafePtr<FS::Stream> &stream, bool snapshot)
 
 
 	if( HasTeamRounds() ) f.Serialize(bridges);
+	if (IsBattleRoyale() && FindObject("battle_final")) SerializeBattleState(*this, f);
 
 	//
 	// write lua user environment

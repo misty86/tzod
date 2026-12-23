@@ -1212,6 +1212,24 @@ void GC_Water::Draw() const
 		const vec2d pos = GetPosPredicted();
 		const unsigned column = unsigned(int(pos.x / CELL_SIZE)) % tiles;
 		const unsigned row = unsigned(int(pos.y / CELL_SIZE)) % tiles;
+		if (_tile != 255 && g_level->IsBattleRoyale())
+		{
+			// Adjacent water tiles share their corner coverage. The outer
+			// half-transparent edge lets the soil show through at the shore.
+			const auto &image = g_texman->Get(GetTexture());
+			const auto &uv = image.uvFrames[row * tiles + column];
+			auto coverage = [&](int neighbors)
+			{
+				return (_tile & neighbors) == neighbors ? 0xffffffffu : 0x65656565u;
+			};
+			const float r = CELL_SIZE/2.0f;
+			auto *quad = g_render->DrawQuad(image.dev_texture);
+			quad[0] = {pos.x-r, pos.y-r, 0, coverage(0x70), uv.left, uv.top};
+			quad[1] = {pos.x+r, pos.y-r, 0, coverage(0xc1), uv.right, uv.top};
+			quad[2] = {pos.x+r, pos.y+r, 0, coverage(0x07), uv.right, uv.bottom};
+			quad[3] = {pos.x-r, pos.y+r, 0, coverage(0x1c), uv.left, uv.bottom};
+			return;
+		}
 		g_texman->DrawSprite(GetTexture(), row * tiles + column, 0xffffffff, pos.x, pos.y, GetDirection());
 		return;
 	}

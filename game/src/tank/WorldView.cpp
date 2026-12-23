@@ -80,30 +80,72 @@ void WorldView::RememberedObject::Draw(SpriteColor tint) const
 	}
 }
 
-void WorldView::DrawBackground(const Level &level, size_t tex) const
+static void DrawGroundRect(size_t texture, const FRECT &area)
 {
-	const LogicalTexture &lt = g_texman->Get(tex);
-	MyVertex *v = g_render->DrawQuad(lt.dev_texture);
-	v[0].color = 0xffffffff;
-	v[0].u = 0;
-	v[0].v = 0;
-	v[0].x = 0;
-	v[0].y = 0;
-	v[1].color = 0xffffffff;
-	v[1].u = level._sx / lt.pxFrameWidth;
-	v[1].v = 0;
-	v[1].x = level._sx;
-	v[1].y = 0;
-	v[2].color = 0xffffffff;
-	v[2].u = level._sx / lt.pxFrameWidth;
-	v[2].v = level._sy / lt.pxFrameHeight;
-	v[2].x = level._sx;
-	v[2].y = level._sy;
-	v[3].color = 0xffffffff;
-	v[3].u = 0;
-	v[3].v = level._sy / lt.pxFrameHeight;
-	v[3].x = 0;
-	v[3].y = level._sy;
+	const auto &image = g_texman->Get(texture);
+	const float u = (area.right - area.left) / image.pxFrameWidth;
+	const float v = (area.bottom - area.top) / image.pxFrameHeight;
+	MyVertex *quad = g_render->DrawQuad(image.dev_texture);
+	quad[0] = {area.left,  area.top,	0, 0xffffffff, 0, 0};
+	quad[1] = {area.right, area.top,	0, 0xffffffff, u, 0};
+	quad[2] = {area.right, area.bottom, 0, 0xffffffff, u, v};
+	quad[3] = {area.left,  area.bottom, 0, 0xffffffff, 0, v};
+}
+
+// A continuous strip of soil covers both banks and the meeting of all four
+// regions. The mask is sampled in world space so it stays still as cameras move.
+static void DrawBattleBanks(const Level &level, const FRECT &bounds)
+{
+	const auto &soil = g_texman->Get(g_texman->FindSprite("royale_soil"));
+	const int mid = int(level._sx / (2 * CELL_SIZE));
+	const int x0 = std::max(0, int(bounds.left / CELL_SIZE));
+	const int y0 = std::max(0, int(bounds.top / CELL_SIZE));
+	const int x1 = std::min(mid * 2, int(bounds.right / CELL_SIZE) + 1);
+	const int y1 = std::min(mid * 2, int(bounds.bottom / CELL_SIZE) + 1);
+	auto vertex = [&](int x, int y)
+	{
+		const float dx = float(abs(x - mid)), dy = float(abs(y - mid));
+		const float noise = sinf(x*0.49f + y*0.31f) + 0.55f*sinf(y*1.72f - x*1.13f);
+		const float width = 8.5f + noise;
+		const float distance = std::min(dx, dy);
+		const float t = std::clamp((width - distance) / (width - 1), 0.0f, 1.0f);
+		const DWORD alpha = DWORD(255 * t*t*(3 - 2*t) + 0.5f);
+		const float px = float(x * CELL_SIZE), py = float(y * CELL_SIZE);
+		return MyVertex{px, py, 0, alpha * 0x01010101u, px/soil.pxFrameWidth, py/soil.pxFrameHeight};
+	};
+	for (int y = y0; y < y1; ++y)
+	{
+		const bool horizontal = y >= mid-11 && y < mid+11;
+		const int start = horizontal ? x0 : std::max(x0, mid-11);
+		const int end = horizontal ? x1 : std::min(x1, mid+11);
+		if (start >= end) continue;
+		auto top = vertex(start, y);
+		auto bottom = vertex(start, y+1);
+		for (int x = start; x < end; ++x)
+		{
+			auto *quad = g_render->DrawQuad(soil.dev_texture);
+			quad[0] = top;
+			quad[3] = bottom;
+			top = vertex(x+1, y);
+			bottom = vertex(x+1, y+1);
+			quad[1] = top;
+			quad[2] = bottom;
+		}
+	}
+}
+
+void WorldView::DrawBackground(const Level &level, size_t tex, const FRECT &bounds, bool unlit) const
+{
+	if (tex == _texBack && level.IsBattleRoyale() && level._infoTheme == "royale")
+	{
+		// The unlit terrain pass composites front to back.
+		if (unlit) DrawBattleBanks(level, bounds);
+		for (const auto &region : Level::battleRegions)
+			DrawGroundRect(g_texman->FindSprite(region.ground), level.BattleBounds(region));
+		if (!unlit) DrawBattleBanks(level, bounds);
+		return;
+	}
+	DrawGroundRect(tex, {0, 0, level._sx, level._sy});
 }
 
 void WorldView::Render(const Level &level) const
@@ -287,6 +329,108 @@ static bool MarkOccludedArea(const Level &level, const FRECT &bounds, const vec2
 	return marked;
 }
 
+template<class Visible>
+static void DrawBattleTreads(const Level &level, const FRECT &bounds, Visible visible)
+{
+	const auto pixel = g_texman->FindSprite("royale_pixel");
+	for (const auto &mark : level.treads)
+	{
+		const auto &p = mark.pos;
+		if (p.x < bounds.left-24 || p.x > bounds.right+24 || p.y < bounds.top-24 || p.y > bounds.bottom+24) continue;
+		const float fade = 1 - (level._time-mark.time)/mark.lifetime;
+		if (fade <= 0) continue;
+		const vec2d side(-mark.dir.y, mark.dir.x);
+		const DWORD alpha = DWORD((mark.lifetime > 12 ? 130 : 86) * fade);
+		for (float offset : {-14.0f, 14.0f})
+		{
+			const vec2d tread = p + side*offset;
+			if (!visible(tread)) continue;
+			const vec2d start = tread - side*4 - mark.dir*3;
+			g_texman->DrawSprite(pixel, 0, (alpha<<24), start.x, start.y, 6, 8, mark.dir);
+			const vec2d rim = start + mark.dir*6;
+			g_texman->DrawSprite(pixel, 0, (alpha/4)*0x01010101u, rim.x, rim.y, 1, 8, mark.dir);
+		}
+	}
+}
+
+static void DrawAirDrop(const Level::AirDrop &drop, float now, size_t pixel)
+{
+	const float left = std::max(0.0f, drop.landing-now);
+	const vec2d pos = drop.pos + vec2d(sinf(left*2)*left*2, -left*18);
+	auto rect = [&](float x, float y, float w, float h, DWORD color)
+	{
+		FRECT r = {pos.x+x, pos.y+y, pos.x+x+w, pos.y+y+h};
+		g_texman->DrawSprite(&r, pixel, color, 0);
+	};
+	if (left > 0)
+	{
+		g_texman->DrawSprite(g_texman->FindSprite("indicator_crosshair1"), 0, 0xff38bfff,
+			drop.pos.x, drop.pos.y, 48, 48, vec2d(now));
+		for (int i=-1; i<=1; ++i)
+		{
+			const vec2d cord(i*21.0f,-34);
+			g_texman->DrawSprite(pixel,0,0xffeeeae3,pos.x+i*12,pos.y-13,cord.len(),2,cord/cord.len());
+		}
+		for (int i=-8; i<=8; ++i)
+		{
+			float h = 6+roundf(17*sqrtf(1-i*i/72.0f));
+			rect(i*4.0f-2,-47-h,4,h, ((i+8)/3)%2 ? 0xffefece5 : 0xff2342ee);
+		}
+	}
+	rect(-21,-21,42,42,0xff151521);
+	g_texman->DrawSprite(g_texman->FindSprite("crate01"),0,0xffffffff,pos.x,pos.y,38,38,vec2d(1,0));
+	for (float x : {-13.f,9.f}) rect(x,-19,4,38,0xff28acff);
+	rect(-8,-8,16,16,0xff1839c7);
+	rect(-6,-2,12,4,0xffffffff);
+	rect(-2,-6,4,12,0xffffffff);
+}
+
+// This is the last world pass. Use the unlit alpha blend without resetting
+// the camera. Neither the shadow stencil nor headlights can cut into the void.
+static void DrawBattleOverlay(const Level &level, const FRECT &bounds)
+{
+	g_render->SetMode(RM_MEMORY);
+	const auto pixel = g_texman->FindSprite("royale_pixel");
+	for (const auto &drop : level.drops)
+		if (drop.Active()) DrawAirDrop(drop, level._time, pixel);
+	auto fill = [&](FRECT r, DWORD color)
+	{
+		if (r.left < r.right && r.top < r.bottom)
+			g_texman->DrawSprite(&r, pixel, color, 0);
+	};
+	auto border = [&](FRECT outer, FRECT inner, DWORD color)
+	{
+		fill({outer.left,outer.top,outer.right,inner.top},color);
+		fill({outer.left,inner.bottom,outer.right,outer.bottom},color);
+		fill({outer.left,inner.top,inner.left,inner.bottom},color);
+		fill({inner.right,inner.top,outer.right,inner.bottom},color);
+	};
+	const int inset = level.BattleInset();
+	const FRECT safe = level.BattleArea(inset);
+	if (level._time >= Level::BattleShrinkStart && safe.right-safe.left > 2*CELL_SIZE)
+	{
+		const float duration = level.BattleRingSeconds();
+		// Several rings can now be in the one-second warning phase at once.
+		const int last = int(level._sx/(2*CELL_SIZE))-1;
+		for (int ring=inset+1; ring<=last; ++ring)
+		{
+			const float left = Level::BattleShrinkStart + ring*duration - level._time;
+			if (left > 1+duration) break;
+			const float fade = std::clamp((1+duration-left)/duration, 0.f, 1.f);
+			const DWORD pulse = DWORD(150 + 55*sinf(left*18));
+			const DWORD warning = left <= 1 ? (pulse<<24) | ((pulse/2)<<8) | pulse : DWORD(180*fade)<<24;
+			border(level.BattleArea(ring-1), level.BattleArea(ring), warning);
+		}
+	}
+	if (inset > 0)
+	{
+		border({std::min(0.f,bounds.left),std::min(0.f,bounds.top),
+			std::max(level._sx,bounds.right),std::max(level._sy,bounds.bottom)},safe,0xff100c0b);
+		border({safe.left-3,safe.top-3,safe.right+3,safe.bottom+3},safe,0xff2453ef);
+	}
+	g_render->SetMode(RM_WORLD);
+}
+
 void WorldView::RenderInternal(const Level &level, const FRECT &world, float angle, GC_Player *cameraPlayer) const
 {
 	const vec2d center((world.left + world.right) / 2, (world.top + world.bottom) / 2);
@@ -459,9 +603,20 @@ void WorldView::RenderInternal(const Level &level, const FRECT &world, float ang
 	};
 
 	// background texture
-	DrawBackground(level, _texBack);
+	DrawBackground(level, _texBack, bounds);
+	if (level.IsBattleRoyale())
+	{
+		// Never reveal live trails through walls or on unlit terrain. The stencil
+		// clips partial marks. Without it, test each tread against the sight ray.
+		clipObjects(true);
+		DrawBattleTreads(level, bounds, [&](const vec2d &pos)
+		{
+			return !cameraPlayer || (stencil && !night) || canObserve(pos);
+		});
+		clipObjects(false);
+	}
 	if( level.GetEditorMode() && g_conf.ed_drawgrid.Get() )
-		DrawBackground(level, _texGrid);
+		DrawBackground(level, _texGrid, bounds);
 
 
 	int xmin = __max(0, int((bounds.left - CELL_SIZE) / LOCATION_SIZE));
@@ -507,7 +662,11 @@ void WorldView::RenderInternal(const Level &level, const FRECT &world, float ang
 			draw(object, z);
 	}
 
-	if( !cameraPlayer ) return;
+	if (!cameraPlayer)
+	{
+		if (level.IsBattleRoyale()) DrawBattleOverlay(level, bounds);
+		return;
+	}
 	std::vector<MyLine> markers;
 	FOREACH(level.GetList(LIST_vehicles), GC_Vehicle, vehicle)
 	{
@@ -558,9 +717,10 @@ void WorldView::RenderInternal(const Level &level, const FRECT &world, float ang
 		g_render->SetMode(RM_NIGHT_TERRAIN);
 		for( auto it = nightTerrain.rbegin(); it != nightTerrain.rend(); ++it )
 			(*it)->Draw();
-		DrawBackground(level, _texBack);
+		DrawBackground(level, _texBack, bounds, true);
 		g_render->SetMode(RM_WORLD);
 	}
+	if (level.IsBattleRoyale()) DrawBattleOverlay(level, bounds);
 }
 
 

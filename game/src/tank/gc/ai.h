@@ -75,7 +75,7 @@ protected:
 	//  bTest        - если true, то вычисляется только стоимомть пути
 	// Return: стоимость пути или -1 если путь не найден
 	//-------------------------------------------------------------------------
-	float CreatePath(float dst_x, float dst_y, float max_depth, bool bTest, const AIWEAPSETTINGS *ws);
+	float CreatePath(float dst_x, float dst_y, float max_depth, bool bTest, const AIWEAPSETTINGS *ws, bool cover = false);
 
 
 	//-------------------------------------------------------------------------
@@ -95,11 +95,6 @@ protected:
 	// find the nearest node to the vehicle
 	std::list<PathNode>::const_iterator FindNearPathNode(const vec2d &pos, vec2d *proj, float *offset) const;
 
-
-	//-------------------------------------------------------------------------
-	// Desc: Проверка проходимости ячейки поля.
-	//-------------------------------------------------------------------------
-	bool CheckCell(const FieldCell &cell);
 
 	struct TargetDesc
 	{
@@ -152,6 +147,7 @@ protected:
 	vec2d _progressOrigin{0, 0};
 	vec2d _escapeDirection{0, 0};
 	float _escapeTime = 0;
+	float _battleExploreUntil = 0;
 	void RecoverMovement(VehicleState &state, float dt);
 
 	bool _isActive;
@@ -165,7 +161,9 @@ protected:
 	// Vp      - скорость снаряда
 	void CalcOutstrip(GC_Vehicle *target, float Vp, vec2d &fake);
 
+	void SelectBattleAction(const AIWEAPSETTINGS *ws);
 	void ProcessAction(const AIWEAPSETTINGS *ws);
+	bool PlanBridgeRoom(const AIWEAPSETTINGS *ws, float budget, float health, bool medicalOnly);
 	bool SelectDiggersAction(const AIWEAPSETTINGS *ws);
 
 	void SetL1(GC_PlayerAI::aiState_l1 new_state); // переключене состояния l1

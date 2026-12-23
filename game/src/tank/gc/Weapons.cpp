@@ -88,6 +88,11 @@ GC_Weapon::GC_Weapon(float x, float y)
 
 AIPRIORITY GC_Weapon::GetPriority(GC_Vehicle *veh)
 {
+	if (g_level->IsBattleRoyale())
+	{
+		int current=GC_Vehicle::AmmoIndex(veh->GetWeapon());
+		if(current<0 || veh->battleAmmo[current]==0) return AIP_WEAPON_NORMAL;
+	}
 	if( veh->GetWeapon() )
 	{
 		if( veh->GetWeapon()->_advanced )
@@ -273,6 +278,10 @@ void GC_Weapon::Kill()
 	GC_Pickup::Kill();
 }
 
+bool GC_Weapon::SpendBattleAmmo(int amount)
+{
+	return !g_level->IsBattleRoyale() || (GetCarrier() && static_cast<GC_Vehicle*>(GetCarrier())->SpendAmmo(this,amount));
+}
 void GC_Weapon::TimeStepFixed(float dt)
 {
 	GC_Pickup::TimeStepFixed(dt);
@@ -393,6 +402,8 @@ void GC_Weap_RocketLauncher::Fire()
 			float ax = dir.x * 15.0f + dy * dir.y;
 			float ay = dir.y * 15.0f - dy * dir.x;
 
+			if (!SpendBattleAmmo()) return;
+
 			new GC_Rocket(GetCarrier()->GetPos() + vec2d(ax, ay),
 			              Vec2dAddDirection(dir, vec2d(g_level->net_frand(0.1f) - 0.05f)) * SPEED_ROCKET,
 			              GetCarrier(), GetCarrier()->GetOwner(), _advanced);
@@ -424,6 +435,8 @@ void GC_Weap_RocketLauncher::Fire()
 				float ax = dir.x * 15.0f + dy * dir.y;
 				float ay = dir.y * 15.0f - dy * dir.x;
 
+				if (!SpendBattleAmmo()) return;
+
 				new GC_Rocket( GetCarrier()->GetPos() + vec2d(ax, ay),
 				               Vec2dAddDirection(dir, vec2d(g_level->net_frand(0.1f) - 0.05f)) * SPEED_ROCKET,
 				               GetCarrier(), GetCarrier()->GetOwner(), _advanced );
@@ -448,7 +461,7 @@ void GC_Weap_RocketLauncher::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.2f);
 	pSettings->fProjectileSpeed   = SPEED_ROCKET;
-	pSettings->fAttackRadius_max  = 600.0f;
+	pSettings->fAttackRadius_max  = bal::rockets_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 100.0f;
 	pSettings->fAttackRadius_crit =  40.0f;
 	pSettings->fDistanceMultipler = _advanced ? 1.2f : 3.5f;
@@ -594,6 +607,8 @@ void GC_Weap_AutoCannon::Fire()
 					float ax = dir.x * 17.0f - dy * dir.y;
 					float ay = dir.y * 17.0f + dy * dir.x;
 
+					if (!SpendBattleAmmo()) return;
+
 					new GC_ACBullet(GetCarrier()->GetPos() + vec2d(ax, ay),
 									dir * SPEED_ACBULLET,
 									GetCarrier(), GetCarrier()->GetOwner(), _advanced);
@@ -623,6 +638,8 @@ void GC_Weap_AutoCannon::Fire()
 				float ax = dir.x * 17.0f - dy * dir.y;
 				float ay = dir.y * 17.0f + dy * dir.x;
 
+				if (!SpendBattleAmmo()) return;
+
 				new GC_ACBullet(GetCarrier()->GetPos() + vec2d(ax, ay),
 								Vec2dAddDirection(dir, vec2d(g_level->net_frand(0.02f) - 0.01f)) * SPEED_ACBULLET,
 								GetCarrier(), GetCarrier()->GetOwner(), _advanced );
@@ -642,7 +659,7 @@ void GC_Weap_AutoCannon::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.1f);
 	pSettings->fProjectileSpeed   = SPEED_ACBULLET;
-	pSettings->fAttackRadius_max  = 500;
+	pSettings->fAttackRadius_max  = bal::autocannon_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit =   0;
 	pSettings->fDistanceMultipler = _advanced ? 3.3f : 13.0f;
@@ -739,6 +756,8 @@ void GC_Weap_Cannon::Fire()
 		GC_Vehicle * const veh = static_cast<GC_Vehicle*>(GetCarrier());
 		const vec2d &dir = GetDirectionReal();
 
+		if (!SpendBattleAmmo()) return;
+
 		new GC_TankBullet(GetPos() + dir * 17.0f, 
 			dir * SPEED_TANKBULLET + g_level->net_vrand(50), veh, veh->GetOwner(), _advanced);
 
@@ -759,7 +778,7 @@ void GC_Weap_Cannon::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.1f);
 	pSettings->fProjectileSpeed   = SPEED_TANKBULLET;
-	pSettings->fAttackRadius_max  = 500;
+	pSettings->fAttackRadius_max  = bal::cannon_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit = _advanced ? 64.0f : 0;
 	pSettings->fDistanceMultipler = _advanced ? 2.0f : 8.0f;
@@ -836,6 +855,7 @@ void GC_Weap_Plazma::Fire()
 	if( GetCarrier() && _time >= _timeReload )
 	{
 		const vec2d &a = GetDirectionReal();
+		if (!SpendBattleAmmo()) return;
 		new GC_PlazmaClod(GetPos() + a * 15.0f,
 			a * SPEED_PLAZMA + g_level->net_vrand(20),
 			GetCarrier(), GetCarrier()->GetOwner(), _advanced);
@@ -849,7 +869,7 @@ void GC_Weap_Plazma::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.2f);
 	pSettings->fProjectileSpeed   = SPEED_PLAZMA;
-	pSettings->fAttackRadius_max  = 300;
+	pSettings->fAttackRadius_max  = bal::plazma_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit = 0;
 	pSettings->fDistanceMultipler = _advanced ? 2.0f : 8.0f;  // fixme
@@ -908,6 +928,7 @@ void GC_Weap_Gauss::Fire()
 	if( GetCarrier() && _time >= _timeReload )
 	{
 		const vec2d &dir = GetDirectionReal();
+		if (!SpendBattleAmmo()) return;
 		new GC_GaussRay(vec2d(GetPos().x + dir.x + 5 * dir.y, GetPos().y + dir.y - 5 * dir.x),
 			dir * SPEED_GAUSS, GetCarrier(), GetCarrier()->GetOwner(), _advanced );
 
@@ -921,7 +942,7 @@ void GC_Weap_Gauss::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = FALSE;
 	pSettings->fMaxAttackAngleCos = cos(0.01f);
 	pSettings->fProjectileSpeed   = 0;
-	pSettings->fAttackRadius_max  = 800;
+	pSettings->fAttackRadius_max  = FLT_MAX;
 	pSettings->fAttackRadius_min  = 400;
 	pSettings->fAttackRadius_crit = 0;
 	pSettings->fDistanceMultipler = _advanced ? 4.5f : 9.0f;
@@ -1050,7 +1071,7 @@ void GC_Weap_Ram::Kill()
 void GC_Weap_Ram::Fire()
 {
 	assert(GetCarrier());
-	if( _bReady )
+	if( _bReady && SpendBattleAmmo() )
 	{
 		_firingCounter = 2;
 		if( GC_RigidBodyDynamic *owner = dynamic_cast<GC_RigidBodyDynamic *>(GetCarrier()) )
@@ -1065,7 +1086,7 @@ void GC_Weap_Ram::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = FALSE;
 	pSettings->fMaxAttackAngleCos = cos(0.3f);
 	pSettings->fProjectileSpeed   = 0;
-	pSettings->fAttackRadius_max  = 100;
+	pSettings->fAttackRadius_max  = FLT_MAX;
 	pSettings->fAttackRadius_min  = 0;
 	pSettings->fAttackRadius_crit = 0;
 	pSettings->fDistanceMultipler = _advanced ? 2.5f : 6.0f;
@@ -1107,29 +1128,29 @@ void GC_Weap_Ram::TimeStepFixed(float dt)
 
 			// основная струя
 			{
-				const float lenght = 50.0f;
+				const float length = std::max(0.01f, bal::ram_range * CELL_SIZE);
 				const vec2d &a = GetDirectionReal();
 				vec2d emitter = GetPos() - a * 20.0f;
 				vec2d hit;
-				if( GC_RigidBodyStatic *object = g_level->TraceNearest(g_level->grid_rigid_s, GetCarrier(), emitter, -a * lenght, &hit) )
+				if( GC_RigidBodyStatic *object = g_level->TraceNearest(g_level->grid_rigid_s, GetCarrier(), emitter, -a * length, &hit) )
 				{
-					object->TakeDamage(dt * DAMAGE_RAM_ENGINE * (1.0f - (hit - emitter).len() / lenght), hit, GetCarrier()->GetOwner());
+					object->TakeDamage(dt * DAMAGE_RAM_ENGINE * (1.0f - (hit - emitter).len() / length), hit, GetCarrier()->GetOwner());
 				}
 			}
 
 			// боковые струи
 			for( float l = -1; l < 2; l += 2 )
 			{
-				const float lenght = 50.0f;
+				const float length = std::max(0.01f, bal::ram_range * CELL_SIZE);
 				vec2d a = Vec2dAddDirection(GetDirectionReal(), vec2d(l * 0.15f));
 				vec2d emitter = GetPos() - a * 15.0f + vec2d( -a.y, a.x) * l * 17.0f;
 				vec2d hit;
 				GC_RigidBodyStatic *object = g_level->TraceNearest(g_level->grid_rigid_s,
-					GetCarrier(), emitter + a * 2.0f, -a * lenght, &hit);
+					GetCarrier(), emitter + a * 2.0f, -a * length, &hit);
 				if( object )
 				{
 					object->TakeDamage(
-						dt * DAMAGE_RAM_ENGINE * (1.0f - (hit - emitter).len() / lenght), hit, GetCarrier()->GetOwner());
+						dt * DAMAGE_RAM_ENGINE * (1.0f - (hit - emitter).len() / length), hit, GetCarrier()->GetOwner());
 				}
 			}
 		}
@@ -1215,6 +1236,7 @@ void GC_Weap_BFG::Fire()
 		if( _time_ready >= 0.7f || _advanced )
 		{
 			const vec2d &a = GetDirectionReal();
+			if (!SpendBattleAmmo()) return;
 			new GC_BfgCore(GetPos() + a * 16.0f, a * SPEED_BFGCORE,
 				GetCarrier(), GetCarrier()->GetOwner(), _advanced );
 			_time_ready = 0;
@@ -1228,7 +1250,7 @@ void GC_Weap_BFG::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.01f);
 	pSettings->fProjectileSpeed   = SPEED_BFGCORE;
-	pSettings->fAttackRadius_max  = 600;
+	pSettings->fAttackRadius_max  = bal::bfg_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 200;
 	pSettings->fAttackRadius_crit =   0;
 	pSettings->fDistanceMultipler = _advanced ? 13.0f : 20.0f;
@@ -1326,6 +1348,7 @@ void GC_Weap_Ripper::Fire()
 	if( GetCarrier() && _time >= _timeReload )
 	{
 		const vec2d &a = GetDirectionReal();
+		if (!SpendBattleAmmo()) return;
 		new GC_Disk(GetPos() - a * 9.0f, a * SPEED_DISK + g_level->net_vrand(10),
 			GetCarrier(), GetCarrier()->GetOwner(), _advanced);
 		fx::Sound(SND_DiskFire, GetPos());
@@ -1338,7 +1361,7 @@ void GC_Weap_Ripper::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.2f);
 	pSettings->fProjectileSpeed   = SPEED_DISK;
-	pSettings->fAttackRadius_max  = 700;
+	pSettings->fAttackRadius_max  = bal::ripper_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 500;
 	pSettings->fAttackRadius_crit =  60;
 	pSettings->fDistanceMultipler = _advanced ? 2.2f : 40.0f;
@@ -1473,7 +1496,7 @@ void GC_Weap_Minigun::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.3f);
 	pSettings->fProjectileSpeed   = SPEED_BULLET;
-	pSettings->fAttackRadius_max  = 200;
+	pSettings->fAttackRadius_max  = bal::minigun_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit =   0;
 	pSettings->fDistanceMultipler = _advanced ? 5.0f : 10.0f;
@@ -1517,6 +1540,7 @@ void GC_Weap_Minigun::TimeStepFixed(float dt)
 					}
 				}
 
+				if (!SpendBattleAmmo()) break;
 				GC_Bullet *tmp = new GC_Bullet(GetPos() + a * 18.0f, a * SPEED_BULLET, GetCarrier(), GetCarrier()->GetOwner(), _advanced );
 				tmp->SetFlags(GC_FLAG_BULLET_MINIGUN, true);
 				tmp->TimeStepFixed(_timeShot);
@@ -1624,7 +1648,7 @@ void GC_Weap_Zippo::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.5f);
 	pSettings->fProjectileSpeed   = SPEED_FIRE;
-	pSettings->fAttackRadius_max  = 300;
+	pSettings->fAttackRadius_max  = bal::zippo_range * CELL_SIZE;
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit =  10;
 	pSettings->fDistanceMultipler = _advanced ? 5.0f : 10.0f;
@@ -1653,6 +1677,7 @@ void GC_Weap_Zippo::TimeStepFixed(float dt)
 				vec2d a(GetDirectionReal()); // GetDirection() is the visual one, predicted differently on each peer
 				a *= (1 - g_level->net_frand(0.2f));
 
+				if (!SpendBattleAmmo()) break;
 				GC_FireSpark *tmp = new GC_FireSpark(GetPos() + a * 18.0f, 
 					vvel + a * SPEED_FIRE, GetCarrier(), GetCarrier()->GetOwner(), _advanced);
 				// configure the spark before its first step: the step may hit something,

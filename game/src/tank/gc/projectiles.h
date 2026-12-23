@@ -30,6 +30,7 @@ protected:
 	SafePtr<GC_Light>  _light;
 
 	float _velocity;
+	float _remaining = FLT_MAX; // old saves have no flight limit
 	inline GC_RigidBodyStatic* GetIgnore() const;
 	GC_Player* GetOwner() const { return GetRawPtr(_owner); }
 
@@ -56,11 +57,12 @@ protected:
 
 public:
 	GC_Projectile(GC_RigidBodyStatic *ignore, GC_Player *owner, bool advanced,
-		bool trail, const vec2d &pos, const vec2d &v, const char *texture);
+		bool trail, const vec2d &pos, const vec2d &v, const char *texture, float rangeCells = FLT_MAX);
 	GC_Projectile(FromFile);
 	virtual void RestoreEffects();
 	virtual ~GC_Projectile();
 
+	void LimitRange(float distance);
 	void SetHitDamage(float damage);
 	float GetHitDamage() const { return _hitDamage; }
 
@@ -84,6 +86,7 @@ public:
 		DWORD cs = reinterpret_cast<const DWORD&>(GetPos().x);
 		cs ^= reinterpret_cast<const DWORD&>(GetPos().y);
 		cs ^= reinterpret_cast<const DWORD&>(_velocity);
+		cs ^= reinterpret_cast<const DWORD&>(_remaining);
 		return GC_2dSprite::checksum() ^ cs;
 	}
 #endif

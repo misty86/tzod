@@ -90,7 +90,13 @@ GC_Actor* GC_Pickup::FindNewOwner() const
 		{
 			if( (GetPos() - veh->GetPos()).sqr() < r_sq )
 			{
-				if( GetAutoSwitch() || veh->_stateReal._bState_AllowDrop )
+				if (g_level->IsBattleRoyale())
+				{
+					if (!dynamic_cast<const GC_Weapon*>(this) ||
+					    (veh->_stateReal._bState_AllowDrop && veh->BattleWeaponInReach() == this))
+						return veh;
+				}
+				else if (GetAutoSwitch() || veh->_stateReal._bState_AllowDrop)
 					return veh;
 			}
 		}
@@ -323,6 +329,33 @@ void GC_Pickup::MyPropertySet::MyExchange(bool applyToObject)
 
 /////////////////////////////////////////////////////////////
 
+IMPLEMENT_SELF_REGISTRATION(GC_pu_Ammo)
+{
+	ED_ITEM("pu_ammo", "obj_health", 4);
+	return true;
+}
+GC_pu_Ammo::GC_pu_Ammo(float x,float y) : GC_Pickup(x,y)
+{
+	for (int i=0; i<GC_Vehicle::AmmoTypes; ++i)
+		contents[i] = GC_Vehicle::AmmoPack(i);
+	SetTexture("pu_ammo");
+	SetAutoSwitch(true);
+}
+GC_pu_Ammo::GC_pu_Ammo(FromFile) : GC_Pickup(FromFile()) {}
+void GC_pu_Ammo::Serialize(SaveFile &f)
+{
+	GC_Pickup::Serialize(f);
+	for (int &n : contents) f.Serialize(n);
+}
+void GC_pu_Ammo::Attach(GC_Actor *actor)
+{
+	auto vehicle=static_cast<GC_Vehicle*>(actor);
+	for(int i=0;i<GC_Vehicle::AmmoTypes;++i) vehicle->battleAmmo[i]+=contents[i];
+	GC_Pickup::Attach(actor);
+	fx::Sound(SND_Pickup,GetPos());
+	Disappear();
+}
+
 IMPLEMENT_SELF_REGISTRATION(GC_pu_Health)
 {
 	ED_ITEM( "pu_health", "obj_health", 4 );
@@ -342,6 +375,7 @@ GC_pu_Health::GC_pu_Health(FromFile)
 
 AIPRIORITY GC_pu_Health::GetPriority(GC_Vehicle *veh)
 {
+	if (g_level->IsBattleRoyale()) return AIP_HEALTH;
 	if( veh->GetHealth() < veh->GetHealthMax() )
 		return AIP_HEALTH * (veh->GetHealth() / veh->GetHealthMax());
 
@@ -352,8 +386,14 @@ void GC_pu_Health::Attach(GC_Actor *actor)
 {
 	GC_Pickup::Attach(actor);
 
-	static_cast<GC_RigidBodyStatic*>(actor)->SetHealthCur(
-		static_cast<GC_RigidBodyStatic*>(actor)->GetHealthMax() );
+	auto body = static_cast<GC_RigidBodyStatic*>(actor);
+	if (g_level->IsBattleRoyale())
+	{
+		const float hp = body->GetHealth() + 100;
+		body->SetHealthMax(std::max(hp, body->GetHealthMax()));
+		body->SetHealthCur(hp);
+	}
+	else body->SetHealthCur(body->GetHealthMax());
 	fx::Sound(SND_Pickup, GetPos());
 
 	Disappear();
@@ -363,7 +403,7 @@ GC_Actor* GC_pu_Health::FindNewOwner() const
 {
 	GC_Vehicle *vehicle = static_cast<GC_Vehicle *>(GC_Pickup::FindNewOwner());
 
-	if( vehicle && !vehicle->_stateReal._bState_AllowDrop &&
+	if( !g_level->IsBattleRoyale() && vehicle && !vehicle->_stateReal._bState_AllowDrop &&
 		vehicle->GetHealth() >= vehicle->GetHealthMax() )
 			return NULL;
 
@@ -433,6 +473,7 @@ AIPRIORITY GC_pu_Shield::GetPriority(GC_Vehicle *veh)
 
 void GC_pu_Shield::Attach(GC_Actor *actor)
 {
+	if (g_level->IsBattleRoyale()) { ++static_cast<GC_Vehicle*>(actor)->battleArmor; Disappear(); return; }
 	//if( GC_Object *p = actor->GetSubscriber(GetType()) )
 	//{
 	//	assert(dynamic_cast<GC_pu_Shield*>(p));
@@ -574,6 +615,7 @@ void GC_pu_Shock::RestoreEffects()
 
 AIPRIORITY GC_pu_Shock::GetPriority(GC_Vehicle *veh)
 {
+	if (g_level->IsBattleRoyale()) return AIP_SHOCK;
 	GC_Vehicle *tmp = FindNearVehicle(veh);
 	if( !tmp ) return AIP_NOTREQUIRED;
 
@@ -589,6 +631,16 @@ AIPRIORITY GC_pu_Shock::GetPriority(GC_Vehicle *veh)
 
 void GC_pu_Shock::Attach(GC_Actor* actor)
 {
+	if (g_level->IsBattleRoyale())
+	{
+		auto v = static_cast<GC_Vehicle*>(actor);
+		const float factor = float(11 + v->battleSpeed) / (10 + v->battleSpeed);
+		++v->battleSpeed;
+		v->_enginePower *= factor;
+		v->_maxLinSpeed *= factor;
+		Disappear();
+		return;
+	}
 	assert(dynamic_cast<GC_RigidBodyStatic*>(actor));
 
 	GC_Pickup::Attach(actor);
@@ -730,6 +782,7 @@ void GC_pu_Booster::Serialize(SaveFile &f)
 
 AIPRIORITY GC_pu_Booster::GetPriority(GC_Vehicle *veh)
 {
+	if (g_level->IsBattleRoyale()) return AIP_BOOSTER;
 	if( !veh->GetWeapon() )
 	{
 		return AIP_NOTREQUIRED;
@@ -740,6 +793,7 @@ AIPRIORITY GC_pu_Booster::GetPriority(GC_Vehicle *veh)
 
 void GC_pu_Booster::Attach(GC_Actor* actor)
 {
+	if (g_level->IsBattleRoyale()) { ++static_cast<GC_Vehicle*>(actor)->battleDamage; Disappear(); return; }
 	GC_Weapon *w = dynamic_cast<GC_Weapon*>(actor);
 
 	if( NULL == w ) // disappear if actor is not a weapon.
@@ -799,6 +853,7 @@ void GC_pu_Booster::Detach()
 GC_Actor* GC_pu_Booster::FindNewOwner() const
 {
 	GC_Vehicle *veh = static_cast<GC_Vehicle *>(GC_Pickup::FindNewOwner());
+	if (g_level->IsBattleRoyale()) return veh;
 	if( veh && !veh->_stateReal._bState_AllowDrop && !veh->GetWeapon() )
 		return NULL;
 	return (veh && veh->GetWeapon()) ? veh->GetWeapon() : static_cast<GC_Actor *>(veh);

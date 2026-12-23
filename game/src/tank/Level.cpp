@@ -140,6 +140,7 @@ void Level::Clear()
 {
 	assert(IsSafeMode());
 	++_explorationRevision;
+	_gameType = -1;
 	SetEditorMode(false);
 
 	FOREACH_SAFE(GetList(LIST_objects), GC_Object, obj)
@@ -160,6 +161,8 @@ void Level::Clear()
 	_scheduler.Reset();
 	_time = 0;
 	bridges = {};
+	for (auto &drop : drops) drop = {};
+	treads.clear();
 	_limitHit = false;
 	_frozen = false;
 	_gameType = -1;
@@ -247,6 +250,33 @@ void Level::init_newdm(const SafePtr<FS::Stream> &s, unsigned long seed)
 
 	SetEditorMode(false);
 	Import(s, &seed);
+	if (!IsBattleRoyale() || _infoTheme != "royale") return;
+
+	// Apply the same atlas to live sprites and to terrain remembered in fog.
+	for (const auto &region : battleRegions)
+	{
+		const FRECT bounds = BattleBounds(region);
+		FOREACH(GetList(LIST_objects), GC_Object, object)
+		{
+			auto *sprite = dynamic_cast<GC_2dSprite*>(object);
+			if (!sprite || sprite->IsKilled()) continue;
+			const auto &p = sprite->GetPos();
+			if (p.x < bounds.left || p.x >= bounds.right ||
+				p.y < bounds.top || p.y >= bounds.bottom) continue;
+			if (dynamic_cast<GC_Wall_Concrete*>(sprite))
+			{
+				sprite->SetTexture(region.concrete);
+				sprite->SetFrame((int(p.x / CELL_SIZE) + 3 * int(p.y / CELL_SIZE)) % sprite->GetFrameCount());
+			}
+			else if (dynamic_cast<GC_Wall*>(sprite))
+				sprite->SetTexture(region.brick);
+			else if (dynamic_cast<GC_Wood*>(sprite))
+			{
+				sprite->SetTexture(region.wood);
+				sprite->SetFrame(4);
+			}
+		}
+	}
 }
 
 bool Level::DiggingBoostEnabled() const
@@ -278,8 +308,167 @@ int Level::GetRoundWinLimit() const
 	return limit < 0 ? -std::max(limit, -MAX_ROUND_WINS) : DEFAULT_ROUND_WINS;
 }
 
+bool Level::IsBattleRoyale() const
+{
+	return _gameType == GT_DEATHMATCH && FindObject("battle_royale") != nullptr;
+}
+
+const Level::BattleRegion Level::battleRegions[4] = {
+	{"battle_royale", "background",	"brick_wall",   "concrete_wall",   "wood",		0xff567584},
+	{"battle_grass",  "grass_ground",  "grass_brick",  "grass_concrete",  "wood",		0xff477641},
+	{"battle_winter", "winter_ground", "winter_brick", "winter_concrete", "winter_wood", 0xffdfd5c6},
+	{"battle_metal",  "metal_ground",  "metal_brick",  "metal_concrete",  "metal_wood",  0xff746d68}
+};
+
+FRECT Level::BattleBounds(const BattleRegion &region) const
+{
+	const auto *start = dynamic_cast<GC_Actor*>(FindObject(region.marker));
+	if (!start) return {};
+	const float left = start->GetPos().x < _sx/2 ? 0 : _sx/2;
+	const float top = start->GetPos().y < _sy/2 ? 0 : _sy/2;
+	return {left, top, left + _sx/2, top + _sy/2};
+}
+
+float Level::BattleRingSeconds() const
+{
+	// One ring removes two tiles from each dimension. Leave 16 tiles when the final minute starts.
+	return (BattleFinalMinute - BattleShrinkStart) / (_sx / (2 * CELL_SIZE) - 8);
+}
+
+int Level::BattleInset() const
+{
+	const int limit = int(_sx / (2 * CELL_SIZE)) - 1;
+	const float rings = (_time - BattleShrinkStart) * (limit + 1 - 8) / (BattleFinalMinute - BattleShrinkStart);
+	return std::clamp(int(rings), 0, limit);
+}
+
+FRECT Level::BattleArea(int inset) const
+{
+	// Round the shift to whole tiles. Each edge moves zero, one or two
+	// tiles per step and can never reopen a previously eliminated tile.
+	const auto *finish = dynamic_cast<GC_Actor*>(FindObject("battle_final"));
+	const vec2d half(_sx/2, _sy/2);
+	const vec2d delta = finish ? finish->GetPos() - half : vec2d(0,0);
+	const float progress = std::min(1.0f, inset / (half.x/CELL_SIZE - 8));
+	const float dx = roundf(delta.x * progress / CELL_SIZE) * CELL_SIZE;
+	const float dy = roundf(delta.y * progress / CELL_SIZE) * CELL_SIZE;
+	const float edge = inset * CELL_SIZE;
+	return {edge + dx, edge + dy, _sx - edge + dx, _sy - edge + dy};
+}
+
+static bool InsideBattleArea(const FRECT &area, const vec2d &pos)
+{
+	return pos.x >= area.left && pos.y >= area.top && pos.x < area.right && pos.y < area.bottom;
+}
+
+void Level::UpdateAirDrops(const FRECT &area)
+{
+	int index = 0;
+	for (auto &drop : drops)
+	{
+		const float landing = float(DropInterval * ++index);
+		if (landing >= BattleDuration) break;
+		if (_time < landing - 10 || drop.open) continue;
+		if (!drop.Active())
+		{
+			// Reserve a clear landing patch still inside the zone after touchdown.
+			// The last crate lands at the open junction as the final minute starts.
+			const float checkAt = std::min(landing + 25, BattleFinalMinute);
+			const auto future = BattleArea(std::max(0, int((checkAt - BattleShrinkStart) / BattleRingSeconds())));
+			const int span = int((future.right - future.left) / CELL_SIZE) - 6;
+			if (span <= 0) continue;
+			if (landing >= BattleFinalMinute)
+			{
+				drop.pos = vec2d((future.left+future.right)/2, (future.top+future.bottom)/2);
+				drop.landing = landing;
+			}
+			for (int attempt = 0; !drop.Active() && attempt < 96; ++attempt)
+			{
+				const int x = int(future.left/CELL_SIZE) + 3 + net_rand()%span;
+				const int y = int(future.top/CELL_SIZE) + 3 + net_rand()%span;
+				// Prefer a street over a room whose doors could be blocked.
+				if (attempt < 64 && x%30 != 0 && y%30 != 0) continue;
+				bool clear = true;
+				for (int a=-1; a<=1; ++a)
+					for (int b=-1; b<=1; ++b)
+						if (_field(x+a,y+b).Properties()) clear = false;
+				if (!clear) continue;
+				drop.pos = vec2d(float(x*CELL_SIZE),float(y*CELL_SIZE));
+				drop.landing = landing;
+				break;
+			}
+			if (!drop.Active()) continue;
+		}
+		if (!InsideBattleArea(area, drop.pos)) { drop.open = true; continue; }
+		if (_time < drop.landing) continue;
+		FOREACH(GetList(LIST_vehicles), GC_Vehicle, v)
+		{
+			if (v->IsKilled() || !v->GetOwner() || (v->GetPos()-drop.pos).sqr() > CELL_SIZE*CELL_SIZE) continue;
+			drop.open = true;
+			const ObjectType rare[] = {GC_Weap_BFG::GetTypeStatic(), GC_Weap_Gauss::GetTypeStatic(),
+				GC_Weap_Ripper::GetTypeStatic()};
+			const auto type = rare[net_rand()%3];
+			auto *gun = static_cast<GC_Weapon*>(CreateObject(type, drop.pos.x, drop.pos.y));
+			gun->DisableRespawn();
+			// Opening the crate never forces a weapon change. E still picks up the gun.
+			auto *ammo = new GC_pu_Ammo(drop.pos.x, drop.pos.y);
+			ammo->DisableRespawn();
+			const ObjectType boosts[] = {GC_pu_Booster::GetTypeStatic(), GC_pu_Shield::GetTypeStatic(),
+				GC_pu_Shock::GetTypeStatic()};
+			const int first = net_rand()%3;
+			for (int i=0; i<2; ++i)
+			{
+				auto *bonus = static_cast<GC_Pickup*>(CreateObject(boosts[(first+i)%3],
+					drop.pos.x + (i ? 12 : -12), drop.pos.y));
+				bonus->DisableRespawn();
+			}
+			break;
+		}
+	}
+}
+
+void Level::AdvanceBattleRoyale()
+{
+	const FRECT area = BattleArea();
+	while (!treads.empty() && _time - treads.front().time >= 25) treads.pop_front();
+	UpdateAirDrops(area);
+	std::vector<GC_Player*> alive;
+	FOREACH(GetList(LIST_players), GC_Player, player)
+	{
+		if (player->IsKilled() || !player->GetVehicle()) continue;
+		auto v = player->GetVehicle();
+		const auto pos = v->GetPos();
+		if (!InsideBattleArea(area, pos))
+		{
+			v->TakeDamage(1000000, pos, nullptr);
+			continue;
+		}
+		alive.push_back(player);
+		if (v->lastTread.x < 0) v->lastTread = pos;
+		if ((pos - v->lastTread).sqr() >= 10*10)
+		{
+			v->lastTread = pos;
+			const auto softGround = [&](int i) { return InsideBattleArea(BattleBounds(battleRegions[i]), pos); };
+			treads.push_back({pos, v->GetDirection(), _time, softGround(1) || softGround(2) ? 25.0f : 12.0f});
+		}
+	}
+	if (_time < 3) return;
+	if (alive.size() <= 1 || _time >= BattleDuration)
+	{
+		if (!alive.empty())
+		{
+			auto winner = *std::max_element(alive.begin(), alive.end(), [](GC_Player* a, GC_Player* b) {return a->GetVehicle()->GetHealth() < b->GetVehicle()->GetHealth();});
+			winner->battleResult.place = 1;
+			winner->battleResult.seconds = std::min(_time, BattleDuration);
+			for (auto p : alive) if (p != winner) p->GetVehicle()->TakeDamage(1000000, p->GetVehicle()->GetPos(), nullptr);
+		}
+		HitLimit();
+	}
+}
+
 int Level::MapPlayerLimit() const
 {
+	if( IsBattleRoyale() ) return MAX_PLAYERS;
 	if( HasTeamRounds() ) return BridgeMatch::PlayerCount;
 	if( FindObject("diggers_spawn") ) return DIGGERS_PLAYERS;
 	return INT_MAX;
@@ -289,6 +478,29 @@ int Level::MapPlayerLimit() const
 // first simulation frame. Peers use the same order, independent of local RNG.
 void Level::PrepareMapRoster()
 {
+	if (IsBattleRoyale())
+	{
+		int count = 0;
+		FOREACH(GetList(LIST_players), GC_Player, p)
+		{
+			if (p->IsKilled()) continue;
+			p->SetTeam(0);
+			if (++count > MAX_PLAYERS) p->Kill();
+		}
+		while (count < MAX_PLAYERS)
+		{
+			auto bot = new GC_PlayerAI();
+			bot->SetTeam(0);
+			bot->SetClass("default");
+			bot->SetNick("Bot " + std::to_string(++count));
+		}
+		// Start all tanks on the same clock, independently of deathmatch respawn delays.
+		FOREACH(GetList(LIST_players), GC_Player, player)
+			if (!player->IsKilled() && !player->IsAbsent() && !player->GetVehicle())
+				player->SpawnVehicle();
+		TRACE("Battle Royale: %d players", count);
+		return;
+	}
 	if( HasTeamRounds() )
 	{
 		if( !bridges.round ) PrepareBridgeRoster();
@@ -754,7 +966,7 @@ void Level::TraceAll( Grid<ObjectList> &list,
 
 void Level::Step(const ControlPacketVector &ctrl, float dt)
 {
-	if( _limitHit && bridges.round ) return;
+	if( _limitHit && (bridges.round || IsBattleRoyale()) ) return;
 
 	if( bridges.intermission > 0 )
 	{
@@ -769,7 +981,7 @@ void Level::Step(const ControlPacketVector &ctrl, float dt)
 	_time += dt;
 
 	// checked once per frame: all peers must stop at the same frame
-	if( !bridges.round && g_conf.sv_timelimit.GetInt() && g_conf.sv_timelimit.GetInt() * 60 <= _time )
+	if( !IsBattleRoyale() && !bridges.round && g_conf.sv_timelimit.GetInt() && g_conf.sv_timelimit.GetInt() * 60 <= _time )
 	{
 		HitLimit();
 	}
@@ -804,6 +1016,7 @@ void Level::Step(const ControlPacketVector &ctrl, float dt)
 
 	RunCmdQueue(dt);
 	if( bridges.round ) AdvanceBridgeRound(dt);
+	if( IsBattleRoyale() ) AdvanceBattleRoyale();
 
 
 	//

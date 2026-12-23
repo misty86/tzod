@@ -53,6 +53,8 @@ public:
 
 
 public:
+	bool battlePack = true;
+	bool SpendBattleAmmo(int amount=1);
 	float _time;
 	float _timeStay; // < 0: the balance value (F9)
 	float _timeReload;

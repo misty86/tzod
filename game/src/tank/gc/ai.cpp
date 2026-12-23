@@ -221,7 +221,9 @@ void GC_PlayerAI::TimeStepFixed(float dt)
 	// принятие решения
 	if( _jobManager.TakeJob(this) && _isActive && _escapeTime <= 0 )
 	{
-		if( (!diggers && !g_level->bridges.round) || !SelectDiggersAction(&weapSettings) )
+		if (g_level->IsBattleRoyale())
+			SelectBattleAction(&weapSettings);
+		else if( (!diggers && !g_level->bridges.round) || !SelectDiggersAction(&weapSettings) )
 			SelectState(&weapSettings);
 	}
 
@@ -316,13 +318,14 @@ void GC_PlayerAI::RecoverMovement(VehicleState &state, float dt)
 	auto tank = GetVehicle();
 	const vec2d pos = tank->GetPos();
 	const vec2d facing = tank->GetDirection();
+	const bool battle = g_level->IsBattleRoyale();
 	if( _escapeTime <= 0 )
 	{
 		// Watch displacement, including failed turns and back-and-forth motion.
 		// Allow a stationary bot to fight or clear a destructible obstacle.
 		// In a narrow pocket the path finder can reject the start cell itself.
 		// An empty path therefore still needs the same recovery timer.
-		if( state._bState_Fire || (pos - _progressOrigin).sqr() >= CELL_SIZE*CELL_SIZE )
+		if( (state._bState_Fire && !battle) || (pos - _progressOrigin).sqr() >= CELL_SIZE*CELL_SIZE )
 		{
 			_progressOrigin = pos;
 			_stickTime = 0;
@@ -347,7 +350,24 @@ void GC_PlayerAI::RecoverMovement(VehicleState &state, float dt)
 					freeDistance = std::min(freeDistance, (hit - start).len());
 				if( freeDistance < tank->GetHalfWidth() ) break;
 			}
-			const float score = freeDistance + CELL_SIZE * fabsf(dir * facing);
+			// Water does not stop a projectile trace. Check the driving grid too.
+			if (battle)
+			{
+				const auto area = g_level->BattleArea();
+				for (float d = CELL_SIZE; d <= freeDistance; d += CELL_SIZE)
+				{
+					const vec2d point = pos + dir * d;
+					if (point.x <= area.left || point.y <= area.top || point.x >= area.right ||
+					    point.y >= area.bottom ||
+					    g_level->_field(int(point.x/CELL_SIZE + 0.5f), int(point.y/CELL_SIZE + 0.5f)).Properties())
+					{
+						freeDistance = d - CELL_SIZE;
+						break;
+					}
+				}
+			}
+			const float score = freeDistance + CELL_SIZE * fabsf(dir * facing)
+				+ (battle ? g_level->net_frand(CELL_SIZE * 1.5f) : 0);
 			if( score > best )
 			{
 				best = score;
@@ -357,6 +377,12 @@ void GC_PlayerAI::RecoverMovement(VehicleState &state, float dt)
 			}
 		}
 		ClearPath();
+		if (battle)
+		{
+			// Get out of this pocket before trying the same supply again.
+			_pickupCurrent = nullptr;
+			_battleExploreUntil = g_level->_time + 5.0f;
+		}
 		_stickTime = 0;
 	}
 
@@ -374,17 +400,7 @@ void GC_PlayerAI::RecoverMovement(VehicleState &state, float dt)
 	}
 }
 
-bool GC_PlayerAI::CheckCell(const FieldCell &cell)
-{
-	if( (0xFF != cell.Properties() && GetVehicle()->GetWeapon()) ||
-		(0 == cell.Properties() && !GetVehicle()->GetWeapon()) )
-	{
-		return true;
-	}
-	return false;
-}
-
-float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bTest, const AIWEAPSETTINGS *ws)
+float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bTest, const AIWEAPSETTINGS *ws, bool cover)
 {
 	if( dst_x < 0 || dst_x >= g_level->_sx || dst_y < 0 || dst_y >= g_level->_sy )
 	{
@@ -405,7 +421,18 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 
 	FieldCell &start = field(start_x, start_y);
 
-	if( !CheckCell(start) ) return -1;
+	// In a battle with limited ammunition use the open doorways for navigation.
+	const bool canBreakWalls = GetVehicle()->GetWeapon() && !g_level->IsBattleRoyale();
+	const bool shrinking = g_level->IsBattleRoyale() && g_level->BattleInset() > 0;
+	const FRECT safe = shrinking ? g_level->BattleArea() : FRECT{};
+	auto CheckCell = [canBreakWalls, shrinking, safe](const FieldCell &cell)
+	{
+		if (shrinking && (cell.GetX()*CELL_SIZE < safe.left || cell.GetX()*CELL_SIZE >= safe.right ||
+		                  cell.GetY()*CELL_SIZE < safe.top || cell.GetY()*CELL_SIZE >= safe.bottom)) return false;
+		return canBreakWalls ? cell.Properties() != 0xff : cell.Properties() == 0;
+	};
+
+	if (!CheckCell(start) || !CheckCell(field(end_x, end_y))) return -1;
 
 	start.Check();
 	start.UpdatePath(0, end_x, end_y);
@@ -462,6 +489,16 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 
 				if( !next.IsChecked() )
 				{
+					// On approach prefer a short detour behind a wall to an
+					// exposed lane. Once in range, take the shortest firing route.
+					if( cover )
+					{
+						const vec2d point(next.GetX() * CELL_SIZE, next.GetY() * CELL_SIZE);
+						const vec2d threat(dst_x, dst_y);
+						if( (point - threat).sqr() > ws->fAttackRadius_max * ws->fAttackRadius_max &&
+							g_level->HasLineOfSight(threat, point) )
+							dist_mult += 1.5f;
+					}
 					next._prevCell  = &cn;
 					next.UpdatePath(cn.Before() + dist[i] * dist_mult, end_x, end_y);
 					next.Check();
@@ -1017,6 +1054,115 @@ void GC_PlayerAI::SetL2(aiState_l2 new_state)
 }
 
 // выбор действия
+void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
+{
+	auto *tank = GetVehicle();
+	const vec2d pos = tank->GetPos();
+	const bool loaded = tank->HasBattleAmmo();
+	const bool canFight = loaded && !g_level->BattleTruce();
+
+	// A sighting only changes the turret target. Driving continues independently.
+	GC_Vehicle *enemy = nullptr;
+	if (canFight)
+	{
+		float nearest = std::min(ws->fAttackRadius_max, AI_MAX_SIGHT * CELL_SIZE * BOT_VIEW_SCALE);
+		FOREACH(g_level->GetList(LIST_vehicles), GC_Vehicle, other)
+		{
+			if (other == tank || other->IsKilled() || !other->GetOwner()) continue;
+			const float distance = (other->GetPos() - pos).len();
+			if (distance > nearest || !IsTargetVisible(other)) continue;
+			nearest = distance;
+			enemy = other;
+		}
+	}
+	if (enemy) LockTarget(WrapRawPtr(enemy));
+	else FreeTarget();
+
+	const auto area = g_level->BattleArea();
+	const vec2d center((area.left+area.right)/2, (area.top+area.bottom)/2);
+	const float radius = (area.right-area.left)/2;
+	auto margin = [&](const vec2d &point)
+	{
+		return radius - std::max(fabsf(point.x - center.x), fabsf(point.y - center.y));
+	};
+	const float buffer = std::min(8.0f * CELL_SIZE, radius * 0.3f);
+	const bool escaping = margin(pos) < buffer;
+	auto move = [&](const vec2d &dest, GC_Pickup *item)
+	{
+		if (CreatePath(dest.x, dest.y, AI_MAX_DEPTH, false, ws) < 0) return false;
+		SmoothPath();
+		_pickupCurrent = WrapRawPtr(item);
+		SetL2(item ? L2_PICKUP : L2_PATH_SELECT);
+		SetL1(L1_NONE);
+		return true;
+	};
+
+	// Prefer a usable gun when empty. Check every nearby supply, keeping a
+	// small preference for the current route so competing goals do not alternate.
+	struct Supply { float cost; GC_Pickup *item; };
+	std::vector<Supply> supplies;
+	FOREACH(g_level->GetList(LIST_pickups), GC_Pickup, item)
+	{
+		if (g_level->_time < _battleExploreUntil) break;
+		if (item->IsKilled() || item->GetCarrier() || !item->GetVisible()) continue;
+		const vec2d dest = item->GetPos();
+		if (!InBotView(pos, dest) || margin(dest) < buffer * 0.5f) continue;
+		if (escaping && margin(dest) < buffer) continue;
+		float cost = (dest - pos).len() / CELL_SIZE;
+		if (cost > AI_MAX_SIGHT) continue;
+		if (auto *gun = dynamic_cast<GC_Weapon*>(item))
+		{
+			const int slot = GC_Vehicle::AmmoIndex(gun);
+			if (slot < 0 || (!gun->battlePack && tank->battleAmmo[slot] == 0)) continue;
+			if (!loaded) cost -= 24;
+			else if (tank->GetWeapon()->GetType() == gun->GetType()) cost -= 5;
+		}
+		else if (dynamic_cast<GC_pu_Ammo*>(item))
+			cost -= loaded ? 4 : 9;
+		else if (dynamic_cast<GC_pu_Health*>(item) && tank->GetHealth() < 150)
+			cost -= 8;
+		if (item == GetRawPtr(_pickupCurrent)) cost -= 3;
+		supplies.push_back({cost,item});
+	}
+	std::stable_sort(supplies.begin(), supplies.end(),
+		[](const Supply &a, const Supply &b) { return a.cost < b.cost; });
+	for (const auto &supply : supplies)
+	{
+		if (supply.item == GetRawPtr(_pickupCurrent) && !_path.empty()) return;
+		if (move(supply.item->GetPos(), supply.item)) return;
+	}
+
+	// The radio beacon is public, even when the crate is outside visual range.
+	if (!escaping && g_level->_time >= _battleExploreUntil)
+	{
+		for (const auto &drop : g_level->drops)
+		{
+			if (!drop.Active() || margin(drop.pos) < buffer) continue;
+			const float distance = (pos-drop.pos).len();
+			if (distance < CELL_SIZE || distance > 36*CELL_SIZE) continue;
+			if (!_path.empty() && (_path.back().coord-drop.pos).sqr() < 1) return;
+			if (move(drop.pos, nullptr)) return;
+		}
+	}
+
+	// Explore a fresh lane when the surroundings are empty. Keep a safe
+	// route until arrival, and turn inland before the next ring reaches it.
+	if (!_pickupCurrent && !_path.empty() && margin(_path.back().coord) >= buffer) return;
+	const float reach = std::min(radius - buffer, 20.0f * CELL_SIZE);
+	for (int attempt = 0; attempt < 5; ++attempt)
+	{
+		vec2d delta = g_level->net_vrand(reach * (0.6f + g_level->net_frand(0.4f)));
+		if (escaping) delta = (center - pos).Normalize() * reach + delta * 0.55f;
+		const float span = radius - buffer;
+		const vec2d dest(std::clamp(pos.x + delta.x, center.x - span, center.x + span),
+						 std::clamp(pos.y + delta.y, center.y - span, center.y + span));
+		if ((dest - pos).len() > reach * 0.35f && move(dest, nullptr)) return;
+	}
+	_pickupCurrent = nullptr;
+	ClearPath();
+	_arrivalPoint = pos;
+}
+
 void GC_PlayerAI::ProcessAction(const AIWEAPSETTINGS *ws)
 {
 	AIITEMINFO ii_item;
@@ -1069,6 +1215,29 @@ void GC_PlayerAI::ProcessAction(const AIWEAPSETTINGS *ws)
 	}
 }
 
+namespace
+{
+	// Player objects inherit their flags directly from GC_Object. The flags
+	// travel in snapshots, so a bot won't revisit an empty room after a load.
+	constexpr DWORD ScoutedRoom = GC_FLAG_OBJECT_;
+	constexpr DWORD CheckedHealth = GC_FLAG_OBJECT_ << 1;
+	constexpr DWORD CheckedFarHealth = GC_FLAG_OBJECT_ << 2;
+
+	// Fortress Trails: save the starting lane until the tank crosses the moat.
+	constexpr DWORD TrailLane = GC_FLAG_OBJECT_ << 3;
+	constexpr DWORD TrailMask = TrailLane * 7;
+	constexpr int TrailGates[] = {16, 37, 56, 75, 96};
+
+	int BridgeWeaponRank(GC_Weapon *gun)
+	{
+		if( dynamic_cast<GC_Weap_Gauss*>(gun) ) return 5;
+		if( dynamic_cast<GC_Weap_Cannon*>(gun) || dynamic_cast<GC_Weap_RocketLauncher*>(gun) ) return 4;
+		if( dynamic_cast<GC_Weap_Plazma*>(gun) || dynamic_cast<GC_Weap_Ripper*>(gun) ) return 3;
+		if( dynamic_cast<GC_Weap_Minigun*>(gun) || dynamic_cast<GC_Weap_Ram*>(gun) ) return 1;
+		return 2;
+	}
+}
+
 // On Kopateli the nearest enemy may be several tunnels away. Rank goals in
 // cells first, then run the path finder until a reachable goal is found.
 bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
@@ -1083,6 +1252,17 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 	auto *weapon = tank->GetWeapon();
 	const bool ram = dynamic_cast<GC_Weap_Ram*>(weapon) != nullptr;
 	const vec2d pos = tank->GetPos();
+	const bool bridges = g_level->bridges.round && !g_level->IsFortressMap();
+	const bool trails = g_level->bridges.round && g_level->FindObject("fortress_trails");
+	const bool tactical = bridges || trails;
+	const float health = tank->GetHealth() / tank->GetHealthMax();
+	bool shielded = false;
+	if( tactical )
+	{
+		FOREACH(g_level->GetList(LIST_pickups), GC_Pickup, pickup)
+			if( !pickup->IsKilled() && pickup->GetCarrier() == tank && dynamic_cast<GC_pu_Shield*>(pickup) )
+				shielded = true;
+	}
 	float nearestEnemy = FLT_MAX;
 	if( weapon )
 	{
@@ -1091,6 +1271,7 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 			if( other == tank || other->IsKilled() || !other->GetOwner() ||
 				(GetTeam() && other->GetOwner()->GetTeam() == GetTeam()) ) continue;
 			if( !InBotView(pos, other->GetPos()) ) continue;
+			if( tactical && !g_level->HasLineOfSight(pos, other->GetPos()) ) continue;
 
 			// Prefer a nearby finish and avoid switching between similar targets.
 			float cost = (other->GetPos() - pos).len() / CELL_SIZE;
@@ -1106,6 +1287,7 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 		if( item->IsKilled() || item->GetCarrier() || !item->GetVisible() ) continue;
 		const float distance = (item->GetPos() - pos).len() / CELL_SIZE;
 		if( distance > AI_MAX_SIGHT || !InBotView(pos, item->GetPos()) ) continue;
+		if( tactical && !g_level->HasLineOfSight(pos, item->GetPos()) ) continue;
 		float cost = distance;
 		if( !weapon )
 		{
@@ -1129,6 +1311,34 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 				}
 			}
 		}
+		else if( tactical )
+		{
+			if( dynamic_cast<GC_pu_Health*>(item) && health < 0.8f )
+				cost -= health < 0.45f ? 16 : 7;
+			else if( dynamic_cast<GC_pu_Shield*>(item) && !shielded )
+				cost -= health < 0.65f ? 14 : 6;
+			else if( dynamic_cast<GC_pu_Booster*>(item) && !weapon->GetAdvanced() )
+				cost -= 4;
+			else if( dynamic_cast<GC_pu_Shock*>(item) && nearestEnemy < 12 )
+				cost -= 4;
+			else if( auto gun = dynamic_cast<GC_Weapon*>(item) )
+			{
+				int gain = BridgeWeaponRank(gun) - BridgeWeaponRank(weapon);
+				if( weapon->GetAdvanced() ) gain -= 2;
+				if( gain <= 0 ) continue;
+				cost -= 3 * gain;
+			}
+			else continue;
+
+			// Don't send the entire squad after one single-use pickup.
+			FOREACH(g_level->GetList(LIST_players), GC_Player, player)
+			{
+				auto ally = dynamic_cast<GC_PlayerAI*>(player);
+				if( ally && ally != this && !ally->IsKilled() && ally->GetTeam() == GetTeam() &&
+					GetRawPtr(ally->_pickupCurrent) == item ) { cost += 20; break; }
+			}
+			if( cost >= 20 ) continue;
+		}
 		else if( dynamic_cast<GC_pu_Health*>(item) && tank->GetHealth() < 0.65f * tank->GetHealthMax() )
 			cost -= 5;
 		else if( dynamic_cast<GC_pu_Booster*>(item) && !weapon->GetAdvanced() && distance <= 8 )
@@ -1151,11 +1361,16 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 	{
 		const vec2d dest = goal.actor->GetPos();
 		auto *item = dynamic_cast<GC_Pickup*>(goal.actor);
+		// Break off a distant fight if a nearby medical room is still unchecked.
+		if( bridges && !item && health < 0.45f && !shielded && nearestEnemy > 7 &&
+			PlanBridgeRoom(ws, budget, health, true) ) return true;
 		const bool sameGoal = item ? item == GetRawPtr(_pickupCurrent) : goal.actor == GetRawPtr(_target);
 		if( sameGoal && !_path.empty() && (_path.back().coord - dest).sqr() < CELL_SIZE*CELL_SIZE )
 			return true;
 
-		if( CreatePath(dest.x, dest.y, budget, false, ws) < 0 ) continue;
+		const bool cover = tactical && !item && dynamic_cast<GC_Weap_Minigun*>(weapon) &&
+			(dest - pos).sqr() > ws->fAttackRadius_max * ws->fAttackRadius_max;
+		if( CreatePath(dest.x, dest.y, budget, false, ws, cover) < 0 ) continue;
 		if( !ram ) SmoothPath();
 		_pickupCurrent = WrapRawPtr(item);
 		if( item )
@@ -1167,9 +1382,33 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 		return true;
 	}
 
+	if( bridges && weapon && PlanBridgeRoom(ws, budget, health, false) ) return true;
+
 	const bool fortress = g_level->bridges.round && g_level->IsFortressMap();
 	if( fortress && weapon && GetTeam() == Level::FortressAttackers )
 	{
+		if( trails && CheckFlags(TrailMask) )
+		{
+			// A temporary waypoint leaves the final attack up to the normal
+			// fortress logic. Rejoin it after a skirmish or a detour for loot.
+			const int lane = (GetFlags() & TrailMask) / TrailLane - 1;
+			if( pos.x > 49 * CELL_SIZE && lane >= 0 && lane < _countof(TrailGates) &&
+				g_level->bridges.remaining > Level::BridgeMatch::RoundSeconds - 50 )
+			{
+				const vec2d gate(47.5f * CELL_SIZE, (TrailGates[lane] + 0.5f) * CELL_SIZE);
+				if( !_path.empty() && (_path.back().coord - gate).sqr() < 1 ) return true;
+				if( CreatePath(gate.x, gate.y, budget, false, ws) >= 0 )
+				{
+					SmoothPath();
+					FreeTarget();
+					_pickupCurrent = nullptr;
+					SetL2(L2_PATH_SELECT);
+					SetL1(L1_NONE);
+					return true;
+				}
+			}
+			SetFlags(TrailMask, false);
+		}
 		if( auto *objective = g_level->GetFortressObjective() )
 		{
 			if( objective == GetRawPtr(_target) && !_path.empty() ) return true;
@@ -1213,6 +1452,58 @@ bool GC_PlayerAI::SelectDiggersAction(const AIWEAPSETTINGS *ws)
 		}
 	}
 	return false;
+}
+
+bool GC_PlayerAI::PlanBridgeRoom(const AIWEAPSETTINGS *ws, float budget, float health, bool medicalOnly)
+{
+	// Known room centres in make/four_bridges.py. The contents are evaluated
+	// only after the doorway opens. Rotate assignments in stable roster order.
+	int slot = g_level->bridges.round - 1;
+	FOREACH(g_level->GetList(LIST_players), GC_Player, player)
+	{
+		if( player == this ) break;
+		if( !player->IsKilled() && player->GetTeam() == GetTeam() && dynamic_cast<GC_PlayerAI*>(player) ) ++slot;
+	}
+	static const vec2d rooms[] = {
+		{85,85}, {85,85}, {84.5f,62.5f}, {62.5f,84.5f},
+		{46.5f,14.5f}, {14.5f,46.5f}, {62.5f,24.5f}
+	};
+	slot %= 8; // the eighth tank patrols a flank
+	auto location = [&](vec2d tile) {
+		const vec2d p = tile * CELL_SIZE;
+		return GetTeam() == 1 ? p : vec2d(g_level->_sx, g_level->_sy) - p;
+	};
+	const vec2d pos = GetVehicle()->GetPos();
+	// Either base has a medical room. Don't cross the whole map to heal.
+	const vec2d homeMed = location(vec2d(38.5f,38.5f));
+	const vec2d farMed = location(vec2d(131.5f,131.5f));
+	const bool away = (pos - farMed).sqr() < (pos - homeMed).sqr();
+	const vec2d med = away ? farMed : homeMed;
+	const DWORD medFlag = away ? CheckedFarHealth : CheckedHealth;
+	const bool heal = health < 0.7f && !CheckFlags(medFlag) &&
+		(med - pos).sqr() < (28*CELL_SIZE)*(28*CELL_SIZE);
+	if( !heal && (medicalOnly || slot >= _countof(rooms) || CheckFlags(ScoutedRoom) ||
+		g_level->bridges.remaining < Level::BridgeMatch::RoundSeconds - 35) ) return false;
+	const vec2d dest = heal ? med : location(rooms[slot]);
+	const DWORD flag = heal ? medFlag : ScoutedRoom;
+	if( (dest - pos).sqr() < CELL_SIZE*CELL_SIZE )
+	{
+		SetFlags(flag, true);
+		ClearPath();
+		return false;
+	}
+	if( !_path.empty() && (_path.back().coord - dest).sqr() < 1 )
+	{
+		FreeTarget();
+		return true;
+	}
+	if( CreatePath(dest.x, dest.y, budget, false, ws) < 0 ) return false;
+	SmoothPath();
+	FreeTarget();
+	_pickupCurrent = nullptr;
+	SetL2(L2_PATH_SELECT);
+	SetL1(L1_NONE);
+	return true;
 }
 
 bool GC_PlayerAI::March(float x, float y)
@@ -1377,7 +1668,7 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws, boo
 
 		// Shorten the lookahead while turning slowly at a doorway.
 		float desiredProjOffsetLen = digging ? GetVehicle()->GetMaxBrakingLength() * 2 :
-			std::min(3.0f * CELL_SIZE, CELL_SIZE + 1.25f * brake_len);
+			std::min((g_level->IsBattleRoyale() ? 1.75f : 3.0f) * CELL_SIZE, CELL_SIZE + 1.25f * brake_len);
 		vec2d desiredProjOffset;
 
 		std::list<PathNode>::const_iterator it = currentNodeIt;
@@ -1493,18 +1784,33 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws, boo
 		}
 
 		float len = (_target->GetPos() - GetVehicle()->GetPos()).len();
-		TowerTo(pVehState, fake, len > ws->fAttackRadius_crit, ws);
+		TowerTo(pVehState, fake, len > ws->fAttackRadius_crit && len <= ws->fAttackRadius_max, ws);
 
 		vec2d d = _target->GetPos() - currentPos;
 		float d_len = d.len();
-		if( d_len < ws->fAttackRadius_min )
+		float retreat = std::min(ws->fAttackRadius_min, ws->fAttackRadius_max * 0.8f);
+		if( enemy && g_level->bridges.round && !g_level->IsFortressMap() )
+		{
+			auto gun = GetVehicle()->GetWeapon();
+			float cells = 0;
+			if( dynamic_cast<GC_Weap_Gauss*>(gun) ) cells = 14;
+			else if( dynamic_cast<GC_Weap_Cannon*>(gun) ) cells = 11;
+			else if( dynamic_cast<GC_Weap_RocketLauncher*>(gun) ) cells = 9;
+			else if( dynamic_cast<GC_Weap_AutoCannon*>(gun) ) cells = 7;
+			if( cells > 0 )
+			{
+				retreat = std::min(cells * CELL_SIZE, ws->fAttackRadius_max * 0.7f);
+				if( d_len < retreat + CELL_SIZE ) _arrivalPoint = currentPos;
+			}
+		}
+		if( d_len < retreat && !g_level->IsBattleRoyale() )
 		{
 			if( d_len < 1 )
 			{
 				d = -currentDir;
 				d_len = 1;
 			}
-			_arrivalPoint = currentPos + d * (1 - ws->fAttackRadius_min / d_len);
+			_arrivalPoint = currentPos + d * (1 - retreat / d_len);
 		}
 	}
 
@@ -1516,13 +1822,21 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws, boo
 		// Drive the ram along the tunnel, even if a side brick hides the next wall.
 		TowerTo(pVehState, _arrivalPoint, _backTime <= 0, ws);
 	}
-	else if( !_attackList.empty() && IsTargetVisible(GetRawPtr(_attackList.front())) )
+	else if( !_attackList.empty() )
 	{
 		assert(GetVehicle()->GetWeapon());
-		GC_RigidBodyStatic *target = GetRawPtr(_attackList.front());
-
-		float len = (target->GetPos() - GetVehicle()->GetPos()).len();
-		TowerTo(pVehState, target->GetPos(), len > ws->fAttackRadius_crit, ws);
+		// A doorway may span several bricks. Shoot the visible one first.
+		for( const auto &entry : _attackList )
+		{
+			auto target = GetRawPtr(entry);
+			if( IsTargetVisible(target) )
+			{
+				const float len = (target->GetPos() - currentPos).len();
+				TowerTo(pVehState, target->GetPos(), len > ws->fAttackRadius_crit && len <= ws->fAttackRadius_max, ws);
+				break;
+			}
+			if( !g_level->bridges.round || g_level->IsFortressMap() ) break;
+		}
 	}
 
 
@@ -1643,8 +1957,15 @@ bool GC_PlayerAI::IsTargetVisible(GC_RigidBodyStatic *target, GC_RigidBodyStatic
 
 void GC_PlayerAI::OnRespawn()
 {
+	SetFlags(ScoutedRoom | CheckedHealth | CheckedFarHealth | TrailMask, false);
+	if( GetTeam() == Level::FortressAttackers && g_level->FindObject("fortress_trails") )
+	{
+		const float y = GetVehicle()->GetPos().y / CELL_SIZE;
+		for( int i = 0; i < _countof(TrailGates); ++i )
+			if( fabsf(y - TrailGates[i]) < 2 ) SetFlags(TrailLane * (i+1), true);
+	}
 	_progressOrigin = _arrivalPoint = GetVehicle()->GetPos();
-	_backTime = _stickTime = _escapeTime = 0;
+	_backTime = _stickTime = _escapeTime = _battleExploreUntil = 0;
 	SetL1(L1_NONE);
 	SetL2(L2_PATH_SELECT);
 	_jobManager.RegisterMember(this);

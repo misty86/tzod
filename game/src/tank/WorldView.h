@@ -38,7 +38,7 @@ private:
 	};
 
 	void RenderInternal(const Level &level, const FRECT &world, float angle, GC_Player *cameraPlayer) const;
-	void DrawBackground(const Level &level, size_t tex) const;
+	void DrawBackground(const Level &level, size_t tex, const FRECT &bounds, bool unlit = false) const;
 
 	size_t _texBack;
 	size_t _texGrid;

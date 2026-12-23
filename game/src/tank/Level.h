@@ -188,6 +188,44 @@ public:
 	bool IsFortressMap() const;
 	GC_RigidBodyStatic *GetFortressObjective() const;
 	bool HasTeamRounds() const;
+	bool IsBattleRoyale() const;
+	static constexpr float BattleTruceSeconds = 60;
+	static constexpr float BattleShrinkStart = 120;
+	static constexpr float BattleDuration = 300;
+	static constexpr int DropInterval = 120;
+	static constexpr float BattleFinalMinute = BattleDuration - 60;
+	bool BattleTruce() const { return _time < BattleTruceSeconds && IsBattleRoyale(); }
+	struct BattleRegion
+	{
+		const char *marker;
+		const char *ground;
+		const char *brick;
+		const char *concrete;
+		const char *wood;
+		DWORD mapColor;
+	};
+	static const BattleRegion battleRegions[4];
+	FRECT BattleBounds(const BattleRegion &region) const;
+	float BattleRingSeconds() const;
+	int BattleInset() const;
+	FRECT BattleArea(int inset) const;
+	FRECT BattleArea() const { return BattleArea(BattleInset()); }
+	struct AirDrop
+	{
+		vec2d pos = vec2d(0,0);
+		float landing = 0;
+		bool open = false;
+		bool Active() const { return landing > 0 && !open; }
+	};
+	AirDrop drops[4];
+	void UpdateAirDrops(const FRECT &area);
+	struct Tread
+	{
+		vec2d pos, dir;
+		float time, lifetime;
+	};
+	std::deque<Tread> treads;
+	void AdvanceBattleRoyale();
 	int GetRoundWinLimit() const;
 	int MapPlayerLimit() const;
 	void PrepareMapRoster();

@@ -168,7 +168,7 @@ void GC_Player::UpdateSkin()
 void GC_Player::SetScore(int score)
 {
 	_score = score;
-	if( !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() > 0 )
+	if( !g_level->IsBattleRoyale() && !g_level->bridges.round && g_conf.sv_fraglimit.GetInt() > 0 )
 	{
 		if( _score >= g_conf.sv_fraglimit.GetInt() )
 		{
@@ -298,6 +298,14 @@ void GC_Player::OnVehicleDestroy(GC_Object *sender, void *param)
 	_vehicle->Unsubscribe(NOTIFY_OBJECT_KILL, this, (NOTIFYPROC) &GC_Player::OnVehicleKill);
 	_vehicle->Unsubscribe(NOTIFY_RIGIDBODY_DESTROY, this, (NOTIFYPROC) &GC_Player::OnVehicleDestroy);
 	_vehicle = NULL;
+	if (g_level->IsBattleRoyale())
+	{
+		_absent = true;
+		battleResult.seconds = g_level->_time;
+		battleResult.place = 1;
+		FOREACH(g_level->GetList(LIST_players), GC_Player, other)
+			if (!other->IsKilled() && other->GetVehicle()) ++battleResult.place;
+	}
 	OnDie();
 	if( !_scriptOnDie.empty() )
 	{
@@ -763,6 +771,15 @@ void GC_PlayerLocal::ReadControllerStateAndStepPredicted(VehicleState &vs, float
 			}
 		}
 
+
+		// In the royale, only a deliberate press of the pickup key swaps guns.
+		// Do not treat braking, turning or a mouse click as a pickup request.
+		if (g_level->IsBattleRoyale())
+		{
+			const bool pressed = g_env.envInputs.IsKeyPressed(_keyPickup);
+			vs._bState_AllowDrop = pressed && !_lastPickupKeyState;
+			_lastPickupKeyState = pressed;
+		}
 	}
 
 	//

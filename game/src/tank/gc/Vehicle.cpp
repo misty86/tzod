@@ -181,7 +181,7 @@ void GC_VehicleVisualDummy::TimeStepFixed(float dt)
 	// caterpillar tracks
 	//
 
-	if( g_conf.g_particles.Get() && CheckFlags(GC_FLAG_VEHICLEDUMMY_TRACKS) )
+	if( g_conf.g_particles.Get() && CheckFlags(GC_FLAG_VEHICLEDUMMY_TRACKS) && !g_level->IsBattleRoyale() )
 	{
 		vec2d tmp(GetDirection().y, -GetDirection().x);
 		fx::TrackMarks(trackL, GetPos() + tmp*15, _trackDensity, _trackPathL);
@@ -465,10 +465,29 @@ void GC_Vehicle::Serialize(SaveFile &f)
 void GC_Vehicle::Kill()
 {
 	SAFE_KILL(_visual);
+	if (g_level->IsBattleRoyale())
+	{
+		for(int i=0;i<battleDamage;++i) { auto item=new GC_pu_Booster(GetPos().x+12,GetPos().y); item->DisableRespawn(); }
+		for(int i=0;i<battleArmor;++i) { auto item=new GC_pu_Shield(GetPos().x-12,GetPos().y); item->DisableRespawn(); }
+		for(int i=0;i<battleSpeed;++i) { auto item=new GC_pu_Shock(GetPos().x,GetPos().y+12); item->DisableRespawn(); }
+		bool any=false;
+		for(int n:battleAmmo) if(n) any=true;
+		if(any) {
+			auto crate=new GC_pu_Ammo(GetPos().x,GetPos().y);
+			crate->DisableRespawn();
+			// The wreck also returns any stock beyond a standard refill.
+			for (int i=0; i<AmmoTypes; ++i) crate->contents[i] = std::max(crate->contents[i], battleAmmo[i]);
+		}
+	}
 
 	if( _weapon )
 	{
-		if( _weapon->HasRespawnPoint() )
+		if( g_level->IsBattleRoyale() )
+		{
+			_weapon->SetRespawn(false);
+			_weapon->Detach();
+		}
+		else if( _weapon->HasRespawnPoint() )
 		{
 			_weapon->SetRespawn(true);
 			_weapon->Detach();
@@ -487,6 +506,55 @@ const vec2d& GC_Vehicle::GetPosPredicted() const
 	return _visual->GetPos();
 }
 
+int GC_Vehicle::AmmoIndex(GC_Weapon *weapon)
+{
+	if (!weapon) return -1;
+	const char *names[] = {"weap_rockets","weap_autocannon","weap_cannon","weap_plazma","weap_gauss","weap_ram","weap_bfg","weap_ripper","weap_minigun","weap_zippo"};
+	for (int i=0;i<AmmoTypes;++i) if (!strcmp(ObjectTypes::GetTypeName(weapon->GetType()),names[i])) return i;
+	return -1;
+}
+const char *GC_Vehicle::AmmoName(int index)
+{
+	const char *names[] = {"Rockets","Autocannon","Cannon","Plasma","Gauss","Ram fuel","BFG","Ripper","Minigun","Flamer"};
+	return names[index];
+}
+int GC_Vehicle::AmmoPack(int index)
+{
+	static constexpr int packs[AmmoTypes] = {16,54,14,28,12,500,14,40,210,400};
+	return packs[index];
+}
+GC_Weapon *GC_Vehicle::BattleWeaponInReach() const
+{
+	GC_Weapon *nearest = nullptr;
+	float best = FLT_MAX;
+	FOREACH(g_level->GetList(LIST_pickups), GC_Pickup, pickup)
+	{
+		if (pickup->IsKilled() || pickup->GetCarrier() || !pickup->GetVisible()) continue;
+		const float distance = (pickup->GetPos() - GetPos()).sqr();
+		if (distance >= best || distance >= pickup->GetRadius() * pickup->GetRadius()) continue;
+		if (auto *gun = dynamic_cast<GC_Weapon*>(pickup))
+		{
+			nearest = gun;
+			best = distance;
+		}
+	}
+	return nearest;
+}
+
+bool GC_Vehicle::HasBattleAmmo() const
+{
+	const int index = AmmoIndex(GetWeapon());
+	return index >= 0 && battleAmmo[index] > 0;
+}
+
+bool GC_Vehicle::SpendAmmo(GC_Weapon *weapon, int amount)
+{
+	if (!g_level->IsBattleRoyale()) return true;
+	int index = AmmoIndex(weapon);
+	if (index < 0 || battleAmmo[index] < amount) return false;
+	battleAmmo[index] -= amount;
+	return true;
+}
 void GC_Vehicle::OnPickup(GC_Pickup *pickup, bool attached)
 {
 	GC_VehicleBase::OnPickup(pickup, attached);
@@ -494,6 +562,16 @@ void GC_Vehicle::OnPickup(GC_Pickup *pickup, bool attached)
 	{
 		if( attached )
 		{
+			if (g_level->IsBattleRoyale())
+			{
+				_stateReal._bState_AllowDrop = false; // one weapon per press, even in a pile
+				const int index = AmmoIndex(w);
+				if (index >= 0 && w->battlePack)
+				{
+					battleAmmo[index] += AmmoPack(index);
+					w->battlePack = false;
+				}
+			}
 			if( _weapon )
 			{
 				_weapon->Disappear(); // this will detach weapon and call OnPickup(attached=false)
@@ -530,6 +608,7 @@ void GC_Vehicle::OnPickup(GC_Pickup *pickup, bool attached)
 				return;
 			}
 
+			if(g_level->IsBattleRoyale()) { vc.enginePower *= 1+0.1f*battleSpeed; vc.maxLinSpeed *= 1+0.1f*battleSpeed; vc.health=GetHealthMax(); }
 			SetClass(vc);
 			_visual->SetClass(vc);
 		}
@@ -585,6 +664,7 @@ void GC_Vehicle::ResetClass()
 		return;
 	}
 
+	if(g_level->IsBattleRoyale()) { vc.enginePower *= 1+0.1f*battleSpeed; vc.maxLinSpeed *= 1+0.1f*battleSpeed; vc.health=GetHealthMax(); }
 	SetClass(vc);
 	if( _visual )
 		_visual->SetClass(vc);
@@ -600,12 +680,14 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from, GC_
 	assert(!IsKilled());
 
 	const auto *owner = GetOwner();
+	if (g_level->BattleTruce() && damage > 0) return false;
 	if( damage > 0 && owner && from && from != owner &&
 		owner->GetTeam() != 0 && from->GetTeam() == owner->GetTeam() )
 		return false;
 
 	DamageDesc dd;
 	dd.damage = damage;
+	if(g_level->IsBattleRoyale() && damage>0) { if(from && from->GetVehicle()) dd.damage *= 1+0.1f*from->GetVehicle()->battleDamage; dd.damage /= 1+0.1f*battleArmor; }
 	dd.hit    = hit;
 	dd.from   = from;
 
@@ -620,6 +702,12 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from, GC_
 
 bool GC_Vehicle::ApplyDamage(float damage, GC_Player *from, GC_Vehicle *ramAttacker)
 {
+	if (damage > 0 && from && from != GetOwner() && GetOwner() && g_level->IsBattleRoyale())
+	{
+		// Record health actually taken after armour, excluding overkill.
+		from->battleResult.damage += std::min(damage, std::max(0.0f, GetHealth()));
+		if (GetHealth() > 0 && damage >= GetHealth()) ++from->battleResult.kills;
+	}
 	SetHealthCur(GetHealth() - damage);
 
 	fx::DamageShake(this, GetHealth() <= 0 ? 2.0f : damage / GetHealthMax());
@@ -727,7 +815,7 @@ void GC_Vehicle::TimeStepFixed(float dt)
 	}
 
 	// fire...
-	if( _weapon && _stateReal._bState_Fire )
+	if( _weapon && _stateReal._bState_Fire && !g_level->BattleTruce() )
 	{
 		_weapon->Fire();
 		if( IsKilled() ) return;
