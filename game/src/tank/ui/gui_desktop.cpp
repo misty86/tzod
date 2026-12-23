@@ -346,6 +346,7 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 		const auto panel = g_texman->FindSprite("scoretbl");
 		int seconds = std::max(0, int(ceil(Level::BattleDuration-g_level->_time)));
 		int count = 0;
+		unsigned checkedDrops = 0;
 		string_t winner;
 		FOREACH(g_level->GetList(LIST_players), GC_Player, player)
 			if (player->GetVehicle()) { ++count; winner = player->GetNick(); }
@@ -358,6 +359,7 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 		{
 			auto *local = dynamic_cast<GC_PlayerLocal*>(p);
 			if (!local) continue;
+			checkedDrops = local->checkedDrops;
 			const auto &result = p->battleResult;
 			if (result.place)
 			{
@@ -400,7 +402,7 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 			dc->DrawBitmapText(center, GetHeight()/2, font, 0xffffffff, count==1 ? "Победитель  "+winner : "Ничья", alignTextCT);
 		else for (const auto &drop : g_level->drops)
 		{
-			if (!drop.Active() || g_level->_time >= drop.landing+4) continue;
+			if (!drop.MarkedFor(checkedDrops) || g_level->_time >= drop.landing+4) continue;
 			const int left = int(ceilf(drop.landing-g_level->_time));
 			const string_t text = left > 0 ? "Авиасброс через " + std::to_string(left) + " с" : "Груз на земле";
 			FRECT notice = {center-162,40,center+162,92};
@@ -479,7 +481,7 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 			}
 			for (const auto &drop : g_level->drops)
 			{
-				if (!drop.Active()) continue;
+				if (!drop.MarkedFor(checkedDrops)) continue;
 				const float x = left + drop.pos.x*scale, y = top + drop.pos.y*scale;
 				const float r = 9+2*sinf(g_level->_time*5);
 				fill({x-r,y-r,x+r,y+r},0x70244870);

@@ -1,6 +1,7 @@
--- Four 150-tile regions, each with 25 districts. Every peer uses the map seed.
+-- Four 175-tile regions, each with 25 districts. Every peer uses the map seed.
 return function(seed)
-    local size, block = 300, 30
+    local size, block = 350, 35
+    local offset = math.floor(block/2)
     local half = size/2
     local state = (seed or 1) % 2147483646 + 1
     local function random(n)
@@ -31,7 +32,7 @@ return function(seed)
     -- and the final arena straddles the intersection on a single open island.
     local function river(x,y,along)
         if along >= half-12 and along < half+12 then return end
-        local lane = (along+block/2)%block-block/2
+        local lane = (along+offset)%block-offset
         if lane >= -5 and lane < 5 and along >= 6 and along < size-6 then
             local rail = lane == -5 or lane == 4
             place("user_sprite",x,y,{texture=rail and "concrete_wall3" or "concrete_wall1",layer=1})
@@ -62,20 +63,20 @@ return function(seed)
     local depotRegion=random(4)
     for i=1,4 do
         local x,y=(i-1)%2*half,math.floor((i-1)/2)*half
-        local a,b=choose({45,105}),choose({45,105})
+        local a,b=choose({52,122}),choose({52,122})
         landmarks[key(x+a,y+b)]=signature[markers[i]]
-        if i==depotRegion then landmarks[key(x+half-a,y+half-b)]="depot" end
+        if i==depotRegion then landmarks[key(x+half-1-a,y+half-1-b)]="depot" end
     end
 
     -- The last circle always closes on an open road junction, away from water.
-    local function finishAxis() return choose({90,120,180,210}) end
+    local function finishAxis() return choose({105,140,210,245}) end
     local fx,fy=finishAxis(),finishAxis()
     actor("user_sprite",fx*32,fy*32,{name="battle_final",texture="royale_pixel",layer=1})
     local ox,oy = random(7)-4,random(7)-4
     for row=0,5 do
         for col=0,5 do
             if (row>0 and row<5) or (col>0 and col<5) then
-                local x,y=30+48*col+ox,30+48*row+oy
+                local x,y=35+56*col+ox,35+56*row+oy
                 local region=quadrant(x,y)
                 place("respawn_point",x,y,{name=markers[region] or "",dir=random(628)/100})
                 markers[region]=nil
@@ -87,15 +88,34 @@ return function(seed)
         end
     end
 
-    -- Every district gets one item and four in each region get a second.
-    -- Including 32 starting guns and eight caches: 84 guns, 39 bonuses, 33 boxes.
+    -- 140 loose items, 32 starter guns, 24 caches and 12 sealed vaults.
+    -- All rolls, including hidden contents, happen at map creation on every peer.
     local loot = {}
     for i=1,48 do loot[#loot+1]=choose(weapons) end
-    for i=1,35 do loot[#loot+1]=choose(bonuses) end
+    for i=1,59 do loot[#loot+1]=choose(bonuses) end
     for i=1,33 do loot[#loot+1]="pu_ammo" end
     local brick, concrete = "wall_brick", "wall_concrete"
     local caches = {}
     for i=1,4 do caches[i]={crate={},wall_brick={}} end
+    -- Exclude spawn clearings and special sites. A one-tile buffer around
+    -- each 15x15 vault keeps all four possible approaches accessible.
+    local vaults = {}
+    local function chooseVaults(region,left,top)
+        local choices={}
+        for cy=top+offset,top+half-1,block do
+            for cx=left+offset,left+half-1,block do
+                local clear=not landmarks[key(cx,cy)]
+                for x=cx-8,cx+8 do
+                    for y=cy-8,cy+8 do
+                        if reserved[key(x,y)] then clear=false end
+                    end
+                end
+                if clear then choices[#choices+1]=key(cx,cy) end
+            end
+        end
+        for n=1,3 do vaults[draw(choices)]="vault_"..region.."_"..n end
+    end
+
     local function district(cx,cy,layout,itemCount)
         local rotation=random(4)-1
         local region=quadrant(cx,cy)
@@ -133,7 +153,39 @@ return function(seed)
         if site then
             place("user_sprite",cx,cy,{name="site_"..site,texture="turret_platform",layer=1})
         end
-        if site=="base" then
+        local vault=vaults[key(cx,cy)]
+        if vault then
+            -- Only the three gate bricks can be breached. Removing the two
+            -- neighbours with kill() does not fire their on_destroy scripts.
+            for d=-7,7 do
+                tile(concrete,d,-7)
+                if math.abs(d)>1 then tile(concrete,d,7) end
+                if math.abs(d)<7 then
+                    tile(concrete,-7,d)
+                    tile(concrete,7,d)
+                end
+            end
+            -- No pickup objects or AI targets exist inside until the breach.
+            for x=cx-6,cx+6 do
+                for y=cy-6,cy+6 do reserved[key(x,y)]=true end
+            end
+            local lootScript=""
+            for i,kind in ipairs({choose(bonuses),choose(weapons),choose(bonuses)}) do
+                lootScript=lootScript..string.format("single_use(actor('%s',%d,%d));",
+                    kind,32*(cx+(i-2)*3)+16,32*cy+16)
+            end
+            for i=1,3 do
+                local a,b=i-2,7
+                for j=1,rotation do a,b=-b,a end
+                local x,y=cx+a,cy+b
+                reserved[key(x,y)]=true
+                local open=""
+                for j=1,3 do
+                    if j~=i then open=open.."kill('"..vault.."_"..j.."');" end
+                end
+                place(brick,x,y,{name=vault.."_"..i,on_destroy=open..lootScript})
+            end
+        elseif site=="base" then
             -- Two barracks, fortified perimeter and a central parade ground.
             for s=-1,1,2 do
                 room(s*7,0,4)
@@ -257,23 +309,29 @@ return function(seed)
     for region=1,4 do
         local layouts={1,1,1,1,1,1,2,2,2,2,2,2,3,3,3,4,4,4,4,4,4,5,5,5,5}
         local counts={}
-        for i=1,25 do counts[i]=i<=4 and 2 or 1 end
+        for i=1,25 do counts[i]=i<=10 and 2 or 1 end
         local left,top=(region-1)%2*half,math.floor((region-1)/2)*half
-        for y=top+block/2,top+half-1,block do
-            for x=left+block/2,left+half-1,block do
+        chooseVaults(region,left,top)
+        for y=top+offset,top+half-1,block do
+            for x=left+offset,left+half-1,block do
                 district(x,y,draw(layouts),draw(counts))
             end
         end
         -- A movable crate must release the pickup where it breaks.
-        local gunSite=choose({"crate",brick})
+        local rewards={}
+        for i=1,3 do
+            rewards[#rewards+1]=choose(weapons)
+            rewards[#rewards+1]=choose(bonuses)
+        end
         for _,kind in ipairs({"crate",brick}) do
             local sites=caches[region][kind]
-            local hidden=random(#sites)
-            local name="cache_"..region.."_"..kind
-            local item=choose(kind==gunSite and weapons or bonuses)
+            local remaining=3
             for i,site in ipairs(sites) do
                 local props
-                if i==hidden then
+                if remaining>0 and random(#sites-i+1)<=remaining then
+                    local name="cache_"..region.."_"..kind.."_"..remaining
+                    local item=draw(rewards)
+                    remaining=remaining-1
                     props={name=name,on_destroy=string.format(
                         "local x,y=position('%s'); single_use(actor('%s',x,y))",name,item)}
                 end

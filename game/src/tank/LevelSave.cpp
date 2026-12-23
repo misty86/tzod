@@ -61,6 +61,8 @@ static void SerializeBattleState(Level &level, SaveFile &f)
 	{
 		if (player->IsKilled()) continue;
 		f.Serialize(player->battleResult);
+		// Earlier 300-tile layouts did not store personal drop sightings.
+		if (level._sx >= 350*CELL_SIZE) f.Serialize(player->checkedDrops);
 		if (auto *tank = player->GetVehicle())
 		{
 			for (int &ammo : tank->battleAmmo) f.Serialize(ammo);

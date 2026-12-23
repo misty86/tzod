@@ -368,8 +368,8 @@ void Level::UpdateAirDrops(const FRECT &area)
 	{
 		const float landing = float(DropInterval * ++index);
 		if (landing >= BattleDuration) break;
-		if (_time < landing - 10 || drop.open) continue;
-		if (!drop.Active())
+		if (_time < landing - 10) continue;
+		if (!drop.landing)
 		{
 			// Reserve a clear landing patch still inside the zone after touchdown.
 			// The last crate lands at the open junction as the final minute starts.
@@ -384,10 +384,14 @@ void Level::UpdateAirDrops(const FRECT &area)
 			}
 			for (int attempt = 0; !drop.Active() && attempt < 96; ++attempt)
 			{
-				const int x = int(future.left/CELL_SIZE) + 3 + net_rand()%span;
-				const int y = int(future.top/CELL_SIZE) + 3 + net_rand()%span;
-				// Prefer a street over a room whose doors could be blocked.
-				if (attempt < 64 && x%30 != 0 && y%30 != 0) continue;
+				// Land on a street, never inside a sealed vault.
+				const int block = int(_sx/CELL_SIZE)/10;
+				int x = int(future.left/CELL_SIZE) + 3 + net_rand()%span;
+				int y = int(future.top/CELL_SIZE) + 3 + net_rand()%span;
+				int &axis = (attempt % 2) ? x : y;
+				axis = ((axis + block/2)/block)*block;
+				if (x*CELL_SIZE < future.left + 3*CELL_SIZE || x*CELL_SIZE >= future.right - 3*CELL_SIZE ||
+					y*CELL_SIZE < future.top + 3*CELL_SIZE || y*CELL_SIZE >= future.bottom - 3*CELL_SIZE) continue;
 				bool clear = true;
 				for (int a=-1; a<=1; ++a)
 					for (int b=-1; b<=1; ++b)
@@ -399,30 +403,49 @@ void Level::UpdateAirDrops(const FRECT &area)
 			}
 			if (!drop.Active()) continue;
 		}
-		if (!InsideBattleArea(area, drop.pos)) { drop.open = true; continue; }
+		if (!InsideBattleArea(area, drop.pos)) drop.open = true;
 		if (_time < drop.landing) continue;
-		FOREACH(GetList(LIST_vehicles), GC_Vehicle, v)
+		const unsigned bit = 1u << (index-1);
+		if (!drop.open)
 		{
-			if (v->IsKilled() || !v->GetOwner() || (v->GetPos()-drop.pos).sqr() > CELL_SIZE*CELL_SIZE) continue;
-			drop.open = true;
-			const ObjectType rare[] = {GC_Weap_BFG::GetTypeStatic(), GC_Weap_Gauss::GetTypeStatic(),
-				GC_Weap_Ripper::GetTypeStatic()};
-			const auto type = rare[net_rand()%3];
-			auto *gun = static_cast<GC_Weapon*>(CreateObject(type, drop.pos.x, drop.pos.y));
-			gun->DisableRespawn();
-			// Opening the crate never forces a weapon change. E still picks up the gun.
-			auto *ammo = new GC_pu_Ammo(drop.pos.x, drop.pos.y);
-			ammo->DisableRespawn();
-			const ObjectType boosts[] = {GC_pu_Booster::GetTypeStatic(), GC_pu_Shield::GetTypeStatic(),
-				GC_pu_Shock::GetTypeStatic()};
-			const int first = net_rand()%3;
-			for (int i=0; i<2; ++i)
+			FOREACH(GetList(LIST_vehicles), GC_Vehicle, v)
 			{
-				auto *bonus = static_cast<GC_Pickup*>(CreateObject(boosts[(first+i)%3],
-					drop.pos.x + (i ? 12 : -12), drop.pos.y));
-				bonus->DisableRespawn();
+				if (v->IsKilled() || !v->GetOwner() || (v->GetPos()-drop.pos).sqr() > CELL_SIZE*CELL_SIZE) continue;
+				drop.open = true;
+				v->GetOwner()->checkedDrops |= bit;
+				const ObjectType rare[] = {GC_Weap_BFG::GetTypeStatic(), GC_Weap_Gauss::GetTypeStatic(),
+					GC_Weap_Ripper::GetTypeStatic()};
+				const auto type = rare[net_rand()%3];
+				auto *gun = static_cast<GC_Weapon*>(CreateObject(type, drop.pos.x, drop.pos.y));
+				gun->DisableRespawn();
+				// Opening the crate never forces a weapon change. E still picks up the gun.
+				auto *ammo = new GC_pu_Ammo(drop.pos.x, drop.pos.y);
+				ammo->DisableRespawn();
+				const ObjectType boosts[] = {GC_pu_Booster::GetTypeStatic(), GC_pu_Shield::GetTypeStatic(),
+					GC_pu_Shock::GetTypeStatic()};
+				const int first = net_rand()%3;
+				for (int i=0; i<2; ++i)
+				{
+					auto *bonus = static_cast<GC_Pickup*>(CreateObject(boosts[(first+i)%3],
+						drop.pos.x + (i ? 12 : -12), drop.pos.y));
+					bonus->DisableRespawn();
+				}
+				break;
 			}
-			break;
+		}
+
+		// Do not broadcast a looting event. A nearby player can confirm an
+		// empty site independently, even without holding Tab at the time.
+		if (!drop.open) continue;
+		FOREACH(GetList(LIST_vehicles), GC_Vehicle, observer)
+		{
+			auto *owner = observer->GetOwner();
+			if (!owner || observer->IsKilled() || (owner->checkedDrops & bit)) continue;
+			const vec2d eye = observer->GetPos();
+			const float distance = (eye-drop.pos).sqr();
+			if (distance > 16*CELL_SIZE*CELL_SIZE) continue;
+			if (g_conf.sv_nightmode.Get() && !observer->_stateReal._bLight && distance > CELL_SIZE*CELL_SIZE) continue;
+			if (HasLineOfSight(eye, drop.pos)) owner->checkedDrops |= bit;
 		}
 	}
 }

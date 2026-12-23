@@ -63,6 +63,7 @@ public:
 		int place = 0, kills = 0;
 		float damage = 0, seconds = 0;
 	} battleResult;
+	unsigned checkedDrops = 0;
 
 	GC_Vehicle* GetVehicle() const { return GetRawPtr(_vehicle); }
 

@@ -189,9 +189,9 @@ public:
 	GC_RigidBodyStatic *GetFortressObjective() const;
 	bool HasTeamRounds() const;
 	bool IsBattleRoyale() const;
-	static constexpr float BattleTruceSeconds = 60;
+	static constexpr float BattleTruceSeconds = 30;
 	static constexpr float BattleShrinkStart = 120;
-	static constexpr float BattleDuration = 300;
+	static constexpr float BattleDuration = 420;
 	static constexpr int DropInterval = 120;
 	static constexpr float BattleFinalMinute = BattleDuration - 60;
 	bool BattleTruce() const { return _time < BattleTruceSeconds && IsBattleRoyale(); }
@@ -216,6 +216,10 @@ public:
 		float landing = 0;
 		bool open = false;
 		bool Active() const { return landing > 0 && !open; }
+		bool MarkedFor(unsigned checked) const
+		{
+			return landing > 0 && !(checked & (1u << (int(landing)/DropInterval - 1)));
+		}
 	};
 	AirDrop drops[4];
 	void UpdateAirDrops(const FRECT &area);

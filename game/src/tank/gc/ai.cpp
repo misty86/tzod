@@ -1137,7 +1137,7 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 	{
 		for (const auto &drop : g_level->drops)
 		{
-			if (!drop.Active() || margin(drop.pos) < buffer) continue;
+			if (!drop.MarkedFor(checkedDrops) || margin(drop.pos) < buffer) continue;
 			const float distance = (pos-drop.pos).len();
 			if (distance < CELL_SIZE || distance > 36*CELL_SIZE) continue;
 			if (!_path.empty() && (_path.back().coord-drop.pos).sqr() < 1) return;
