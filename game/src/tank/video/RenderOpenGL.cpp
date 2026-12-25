@@ -221,6 +221,7 @@ bool RenderOpenGL::getDisplayMode(int index, DisplayMode *pMode) const
 bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 {
 	TRACE("OpenGL initialization...");
+	LONG width = pMode->Width, height = pMode->Height;
 	if( bFullScreen )
 	{
 		DEVMODE dm = {0};
@@ -232,6 +233,18 @@ bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 		dm.dmFields           = DM_BITSPERPEL | DM_PELSWIDTH |
 		                        DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
 
+		// If the monitor cannot use the requested mode, keep its desktop mode
+		// for this session without overwriting the user's display preferences.
+		DEVMODE desktop = {};
+		desktop.dmSize = sizeof(desktop);
+		if( ChangeDisplaySettings(&dm, CDS_TEST) != DISP_CHANGE_SUCCESSFUL &&
+		    EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &desktop) )
+		{
+			width = dm.dmPelsWidth = desktop.dmPelsWidth;
+			height = dm.dmPelsHeight = desktop.dmPelsHeight;
+			dm.dmDisplayFrequency = desktop.dmDisplayFrequency;
+			dm.dmBitsPerPel = desktop.dmBitsPerPel;
+		}
 		if( DISP_CHANGE_SUCCESSFUL != ChangeDisplaySettings(&dm, CDS_FULLSCREEN) )
 		{
 			ChangeDisplaySettings(NULL, 0);
@@ -241,6 +254,7 @@ bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 		_bDisplayChanged = TRUE;
 		_fullscreen = true;
 		_fullscreenMode = dm;
+		TRACE("Fullscreen: %lu x %lu, %lu Hz", dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency);
 	}
 	else
 	{
@@ -260,7 +274,7 @@ bool RenderOpenGL::Init(HWND hWnd, const DisplayMode *pMode, bool bFullScreen)
 
 	// Set window size
 	RECT rc;
-	SetRect( &rc, 0, 0, pMode->Width, pMode->Height );
+	SetRect( &rc, 0, 0, width, height );
 	AdjustWindowRectEx( &rc, GetWindowLong(hWnd, GWL_STYLE),
 		GetMenu(hWnd) != NULL, GetWindowLong(hWnd, GWL_EXSTYLE) );
 	SetWindowPos( hWnd, NULL, 0, 0, rc.right-rc.left, rc.bottom-rc.top,
@@ -596,6 +610,8 @@ void RenderOpenGL::End()
 void RenderOpenGL::SetMode(const RenderMode mode)
 {
 	Flush();
+	if( _mode == RM_WHITE_MASK )
+		glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 
 	switch( mode )
 	{
@@ -625,6 +641,18 @@ void RenderOpenGL::SetMode(const RenderMode mode)
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 		break;
 
+	case RM_WHITE_MASK:
+	{
+		// Both blend endpoints are white. Only the original sprite's alpha
+		// defines the shape, even for the green minigun markers.
+		const GLfloat white[] = {1,1,1,1};
+		glEnable(GL_TEXTURE_2D);
+		glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, white);
+		glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+		break;
+	}
 	case RM_INTERFACE:
 		SetViewport(NULL);
 		Camera(NULL, 0, 0, 1, 0);

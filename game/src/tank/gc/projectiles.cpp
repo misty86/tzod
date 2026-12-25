@@ -13,6 +13,7 @@
 #include "config/Config.h"
 
 #include "GameClasses.h"
+#include "crate.h"
 #include "Effects.h"
 #include "light.h"
 #include "sound.h"
@@ -21,6 +22,18 @@
 #include "RigidBodyDinamic.h"
 
 static constexpr DWORD HasFlightRange = GC_FLAG_PROJECTILE_ << 2;
+
+namespace weapon_range
+{
+	// These are final ranges in cells, independent of the general 1.5x bonus.
+	float Autocannon() { return (g_level->IsBattleRoyale() ? 20.f : bal::autocannon_range) * CELL_SIZE; }
+	float Plasma()     { return (g_level->IsBattleRoyale() ? 24.f : bal::plazma_range) * CELL_SIZE; }
+	float Bfg()        { return (g_level->IsBattleRoyale() ? 40.f : bal::bfg_range) * CELL_SIZE; }
+	float Minigun()    { return (g_level->IsBattleRoyale() ? 16.f : bal::minigun_range) * CELL_SIZE; }
+	float Flamer()     { return (g_level->IsBattleRoyale() ? 12.f : bal::zippo_range) * CELL_SIZE; }
+
+	float Ripper()     { return (g_level->IsBattleRoyale() ? 44.f : bal::ripper_range) * CELL_SIZE; }
+}
 
 namespace digging
 {
@@ -151,7 +164,7 @@ void ClearSweep(vec2d start, vec2d end, GC_Player *owner)
 ///////////////////////////////////////////////////////////////////////////////
 
 GC_Projectile::GC_Projectile(GC_RigidBodyStatic *ignore, GC_Player *owner, bool advanced, bool trail,
-                             const vec2d &pos, const vec2d &v, const char *texture, float rangeCells)
+                             const vec2d &pos, const vec2d &v, const char *texture, float range)
   : GC_2dSprite()
   , _memberOf(this)
   , _light(new GC_Light(GC_Light::LIGHT_POINT))
@@ -176,12 +189,12 @@ GC_Projectile::GC_Projectile(GC_RigidBodyStatic *ignore, GC_Player *owner, bool 
 	dir.Normalize();
 	SetDirection(dir);
 
-	if( rangeCells != FLT_MAX )
+	if( range != FLT_MAX )
 	{
 		// Intersect the muzzle ray with the range circle around the firing tank.
 		const vec2d offset = ignore ? pos - ignore->GetPos() : vec2d(0, 0);
 		const float forward = offset * dir;
-		const float radius = std::max(0.0f, rangeCells) * CELL_SIZE;
+		const float radius = std::max(0.0f, range);
 		_remaining = radius > offset.len()
 			? sqrtf(std::max(0.0f, radius * radius - offset.sqr() + forward * forward)) - forward : 0;
 		SetFlags(HasFlightRange, true);
@@ -314,7 +327,7 @@ void GC_Projectile::TimeStepFixed(float dt)
 		std::sort(obstacles.begin(), obstacles.end(), cmp());
 		for( std::vector<Level::CollisionPoint>::const_iterator it = obstacles.begin(); obstacles.end() != it; ++it )
 		{
-			if( _ignore == it->obj )
+			if( it->obj->IsKilled() || _ignore == it->obj )
 			{
 				continue;
 			}
@@ -329,7 +342,7 @@ void GC_Projectile::TimeStepFixed(float dt)
 
 			AddRef();
 			const vec2d start = GetPos();
-			bool stop = OnHit(it->obj, enter, it->normal, relativeDepth);
+			bool stop = OnHit(GetRawPtr(it->obj), enter, it->normal, relativeDepth);
 			if( stop )
 			{
 				if( !IsKilled() )
@@ -386,7 +399,7 @@ IMPLEMENT_SELF_REGISTRATION(GC_Rocket)
 }
 
 GC_Rocket::GC_Rocket(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_rocket", bal::rockets_range)
+  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_rocket", g_level->WeaponRange(bal::rockets_range))
   , _timeHomming(0.0f)
 {
 	SetTrailDensity(1.5f);
@@ -528,15 +541,19 @@ IMPLEMENT_SELF_REGISTRATION(GC_Bullet)
 }
 
 GC_Bullet::GC_Bullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, true, x, v, NULL, ignore ? bal::minigun_range : FLT_MAX)
+  : GC_Projectile(ignore, owner, advanced, true, x, v, "projectile_bullet", ignore ? weapon_range::Minigun() : FLT_MAX)
   , _trailEnable(false)
 {
 	SetHitDamage(advanced ? DAMAGE_BULLET * 2 : DAMAGE_BULLET);
 	SetHitImpulse(5);
 	SetTrailDensity(5.0f);
 
-	SetVisible(false);
 	SetupLight();
+}
+
+void GC_Bullet::Draw() const
+{
+	fx::RoundTracer(GetPosPredicted(), GetDirection(), 11, 2);
 }
 
 void GC_Bullet::SetupLight()
@@ -591,13 +608,19 @@ IMPLEMENT_SELF_REGISTRATION(GC_TankBullet)
 }
 
 GC_TankBullet::GC_TankBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_cannon", bal::cannon_range)
+  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_cannon", g_level->WeaponRange(bal::cannon_range))
 {
 	SetTrailDensity(5.0f);
 	SetHitDamage(DAMAGE_TANKBULLET);
 	SetHitImpulse(100);
 	SetupLight();
 	fx::Sound(SND_Shoot, GetPos());
+}
+
+void GC_TankBullet::Draw() const
+{
+	fx::RoundTracer(GetPosPredicted(), GetDirection(), 22, 4);
+	GC_2dSprite::Draw();
 }
 
 void GC_TankBullet::SetupLight()
@@ -648,7 +671,7 @@ IMPLEMENT_SELF_REGISTRATION(GC_PlazmaClod)
 }
 
 GC_PlazmaClod::GC_PlazmaClod(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_plazma", bal::plazma_range)
+  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_plazma", weapon_range::Plasma())
 {
 	SetHitDamage(DAMAGE_PLAZMA);
 	SetTrailDensity(4.0f);
@@ -698,13 +721,13 @@ IMPLEMENT_SELF_REGISTRATION(GC_BfgCore)
 }
 
 GC_BfgCore::GC_BfgCore(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_bfg", bal::bfg_range)
+  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_bfg", weapon_range::Bfg())
   , _time(0)
 {
 	fx::Sound(SND_BfgFire, GetPos());
 
 	SetTrailDensity(2.5f);
-	SetHitDamage(DAMAGE_BFGCORE);
+	SetHitDamage(DAMAGE_BFGCORE * (g_level->IsBattleRoyale() ? 1.15f : 1.f));
 
 	FindTarget();
 
@@ -771,6 +794,17 @@ void GC_BfgCore::Serialize(SaveFile &f)
 
 bool GC_BfgCore::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
+	if (g_level->IsBattleRoyale())
+	{
+		// After piercing the first obstacle the generic projectile no longer
+		// ignores its launcher. A returning orb must still spare its owner.
+		if (GetOwner() && object->GetOwner() == GetOwner()) return false;
+		if (object->GetType() == GC_Wall::GetTypeStatic() || object->GetType() == GC_Crate::GetTypeStatic())
+		{
+			// Use normal destruction so caches, debris and the driving grid update.
+			if (object->TakeDamage(object->GetHealthMax(), hit, GetOwner())) return false;
+		}
+	}
 	if( digging::EnabledFor(object) )
 	{
 		if( !CheckFlags(digging::HasDigState) )
@@ -794,6 +828,8 @@ void GC_BfgCore::SpawnTrailParticle(const vec2d &pos)
 
 void GC_BfgCore::TimeStepFixed(float dt)
 {
+	const bool royale = g_level->IsBattleRoyale();
+	const float fieldDamage = royale ? GetHitDamage() : DAMAGE_BFGCORE;
 	_time += dt;
 	if( _time * ANIMATION_FPS >= 1 )
 	{
@@ -810,12 +846,12 @@ void GC_BfgCore::TimeStepFixed(float dt)
 			float damage = (1 - (GetPos() - veh->GetPos()).len() / R) *
 				(fabs(veh->_lv.len()) / SPEED_BFGCORE * 10 + 0.5f);
 
-			if( damage > 0 && !(GetAdvanced() && GetOwner() == veh->GetOwner()) )
+			if( damage > 0 && !((royale || GetAdvanced()) && GetOwner() == veh->GetOwner()) )
 			{
 				vec2d delta(GetPos() - veh->GetPos());
 				delta.Normalize();
 				vec2d d = delta + g_level->net_vrand(1.0f);
-				veh->TakeDamage(damage * DAMAGE_BFGCORE * dt, veh->GetPos() + d, GetOwner());
+				veh->TakeDamage(damage * fieldDamage * dt, veh->GetPos() + d, GetOwner());
 			}
 		}
 	}
@@ -885,7 +921,7 @@ IMPLEMENT_SELF_REGISTRATION(GC_FireSpark)
 }
 
 GC_FireSpark::GC_FireSpark(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_fire" , bal::zippo_range)
+  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_fire", weapon_range::Flamer())
   , _time(0)
   , _timeLife(1)
   , _rotation(frand(10) - 5)
@@ -1094,12 +1130,18 @@ IMPLEMENT_SELF_REGISTRATION(GC_ACBullet)
 }
 
 GC_ACBullet::GC_ACBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_ac", bal::autocannon_range)
+  : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_ac", weapon_range::Autocannon())
 {
 	SetHitDamage(DAMAGE_ACBULLET);
 	SetHitImpulse(20);
 	SetTrailDensity(5.0f);
 	SetupLight();
+}
+
+void GC_ACBullet::Draw() const
+{
+	fx::RoundTracer(GetPosPredicted(), GetDirection(), 16, 3);
+	GC_2dSprite::Draw();
 }
 
 void GC_ACBullet::SetupLight()
@@ -1183,6 +1225,15 @@ GC_GaussRay::~GC_GaussRay()
 {
 }
 
+void GC_GaussRay::MoveTo(const vec2d &pos, bool trail)
+{
+	// OnHit calls this with the exact stop point when the ray runs out of energy.
+	// Record only travelled segments, never a projection through the next wall.
+	if (trail && GetOwner() && g_level->IsBattleRoyale() && (pos-GetPos()).sqr() > 0.0001f)
+		GetOwner()->gaussTrace.push_back({GetPos(), pos, g_level->_time, GetAdvanced()});
+	GC_Projectile::MoveTo(pos, trail);
+}
+
 void GC_GaussRay::SpawnTrailParticle(const vec2d &pos)
 {
 	fx::GaussTrail(pos, GetDirection(), GetAdvanced());
@@ -1247,7 +1298,7 @@ IMPLEMENT_SELF_REGISTRATION(GC_Disk)
 }
 
 GC_Disk::GC_Disk(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
-  : GC_Projectile(ignore, owner, advanced, true, x, v, "projectile_disk", bal::ripper_range)
+  : GC_Projectile(ignore, owner, advanced, true, x, v, "projectile_disk", weapon_range::Ripper())
 {
 	SetHitDamage(g_level->net_frand(DAMAGE_DISK_MAX - DAMAGE_DISK_MIN) + DAMAGE_DISK_MIN * (advanced ? 2.0f : 1.0f));
 	SetHitImpulse(GetHitDamage() / DAMAGE_DISK_MAX * 20);
@@ -1341,6 +1392,11 @@ bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &n
 
 	fx::DiskBounce(hit, norm);
 	return true;
+}
+
+void GC_Disk::Draw() const
+{
+	fx::DrawDisk(GetPosPredicted());
 }
 
 void GC_Disk::SpawnTrailParticle(const vec2d &pos)

@@ -64,6 +64,16 @@ public:
 		float damage = 0, seconds = 0;
 	} battleResult;
 	unsigned checkedDrops = 0;
+	bool controlsBattleFlag = false;
+	// Visual feedback belongs to this player's viewport only, never a snapshot.
+	struct GaussSegment
+	{
+		vec2d start, end;
+		float time;
+		bool advanced;
+	};
+	static constexpr float GaussTraceLifetime = 0.32f;
+	std::vector<GaussSegment> gaussTrace;
 
 	GC_Vehicle* GetVehicle() const { return GetRawPtr(_vehicle); }
 

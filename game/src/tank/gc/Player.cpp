@@ -188,6 +188,9 @@ void GC_Player::OnDie()
 void GC_Player::TimeStepFixed(float dt)
 {
 	GC_Service::TimeStepFixed( dt );
+	if (!gaussTrace.empty())
+		gaussTrace.erase(gaussTrace.begin(), std::find_if(gaussTrace.begin(), gaussTrace.end(),
+			[](const GaussSegment &s) { return g_level->_time - s.time < GaussTraceLifetime; }));
 
 	if( !GetVehicle() && !_absent )
 	{
@@ -300,6 +303,7 @@ void GC_Player::OnVehicleDestroy(GC_Object *sender, void *param)
 	_vehicle = NULL;
 	if (g_level->IsBattleRoyale())
 	{
+		controlsBattleFlag = false;
 		_absent = true;
 		battleResult.seconds = g_level->_time;
 		battleResult.place = 1;
@@ -315,6 +319,7 @@ void GC_Player::OnVehicleDestroy(GC_Object *sender, void *param)
 
 void GC_Player::OnVehicleKill(GC_Object *sender, void *param)
 {
+	controlsBattleFlag = false;
 	_vehicle->Unsubscribe(NOTIFY_OBJECT_KILL, this, (NOTIFYPROC) &GC_Player::OnVehicleKill);
 	_vehicle->Unsubscribe(NOTIFY_RIGIDBODY_DESTROY, this, (NOTIFYPROC) &GC_Player::OnVehicleDestroy);
 	_vehicle = NULL;

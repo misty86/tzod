@@ -13,6 +13,17 @@ class GC_Light;
 class GC_Vehicle;
 class GC_Player;
 
+// World distances shared by projectile clipping and bot targeting.
+namespace weapon_range
+{
+	float Autocannon();
+	float Plasma();
+	float Bfg();
+	float Minigun();
+	float Flamer();
+	float Ripper();
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 
 #define GC_FLAG_PROJECTILE_ADVANCED      (GC_FLAG_2DSPRITE_ << 0)
@@ -57,7 +68,7 @@ protected:
 
 public:
 	GC_Projectile(GC_RigidBodyStatic *ignore, GC_Player *owner, bool advanced,
-		bool trail, const vec2d &pos, const vec2d &v, const char *texture, float rangeCells = FLT_MAX);
+		bool trail, const vec2d &pos, const vec2d &v, const char *texture, float range = FLT_MAX);
 	GC_Projectile(FromFile);
 	virtual void RestoreEffects();
 	virtual ~GC_Projectile();
@@ -134,6 +145,7 @@ private:
 public:
 	GC_Bullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_Bullet(FromFile);
+	void Draw() const override;
 	virtual void SetupLight();
 	virtual ~GC_Bullet();
 
@@ -151,6 +163,7 @@ class GC_TankBullet : public GC_Projectile
 public:
 	GC_TankBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_TankBullet(FromFile);
+	void Draw() const override;
 	virtual void SetupLight();
 	virtual ~GC_TankBullet();
 
@@ -248,6 +261,7 @@ class GC_ACBullet : public GC_Projectile
 public:
 	GC_ACBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_ACBullet(FromFile);
+	void Draw() const override;
 	virtual void SetupLight();
 	virtual ~GC_ACBullet();
 
@@ -260,6 +274,7 @@ public:
 class GC_GaussRay : public GC_Projectile
 {
 	DECLARE_SELF_REGISTRATION(GC_GaussRay);
+	void MoveTo(const vec2d &pos, bool trail) override;
 
 public:
 	GC_GaussRay(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
@@ -282,6 +297,7 @@ class GC_Disk : public GC_Projectile
 public:
 	GC_Disk(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced);
 	GC_Disk(FromFile);
+	void Draw() const override;
 	virtual void Serialize(SaveFile &f);
 	virtual void SetupLight();
 	virtual ~GC_Disk();

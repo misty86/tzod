@@ -29,6 +29,7 @@
 #include "ui/gui_desktop.h"
 
 #include "gc/Sound.h"
+#include "gc/Effects.h"
 #include "gc/Player.h"
 
 #include "fs/FileSystem.h"
@@ -156,13 +157,9 @@ static void DrawAimCursor()
 	}
 	if( aiming )
 	{
-		static size_t texture = g_texman->FindSprite("indicator_crosshair1");
-		SpriteColor white;
-		white.dwColor = 0xffffffff;
 		g_render->SetMode(RM_INTERFACE);
-		g_texman->DrawSprite(texture, 0, white,
-			(float) g_env.envInputs.mouse_x, (float) g_env.envInputs.mouse_y,
-			vec2d((float) timeGetTime() * 0.005f)); // turns like the crosshair on the map did
+		fx::AimMarker(vec2d(float(g_env.envInputs.mouse_x),float(g_env.envInputs.mouse_y)),
+			vec2d(float(timeGetTime()) * 0.005f));
 	}
 }
 
@@ -494,7 +491,9 @@ bool ZodApp::Pre()
 	//
 	// show main app window
 	//
+#ifndef TZOD_ROYALE_TEST
 	ShowWindow(g_env.hMainWnd, g_cmdline.minimized ? SW_SHOWMINNOACTIVE : SW_SHOW);
+#endif
 	UpdateWindow(g_env.hMainWnd);
 
 
@@ -616,6 +615,9 @@ DWORD ZodApp::GetIdleTimeout()
 	return elapsed < period ? period - elapsed : 0;
 }
 
+#ifdef TZOD_ROYALE_TEST
+#include "../../tests/royale.inl"
+#else
 void ZodApp::Idle()
 {
 	_frameStart = timeGetTime();
@@ -642,6 +644,7 @@ void ZodApp::Idle()
 	}
 }
 
+#endif
 void ZodApp::Post()
 {
 	DestroyNetworkGame();

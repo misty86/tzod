@@ -13,6 +13,7 @@
 
 #include "gc/2dSprite.h"
 #include "gc/Camera.h"
+#include "gc/Effects.h"
 #include "gc/GameClasses.h"
 #include "gc/Light.h"
 #include "gc/Player.h"
@@ -385,12 +386,76 @@ static void DrawAirDrop(const Level::AirDrop &drop, float now, size_t pixel)
 	rect(-2,-6,4,12,0xffffffff);
 }
 
+static void DrawBattleFlag(const Level &level, size_t pixel)
+{
+	const vec2d p = level.BattleFlagCenter();
+	const auto *owner = level.BattleFlagOwner();
+	const DWORD accent = owner ? 0xff35ceff : 0xfff5f5f5;
+	const float radius = Level::BattleFlagRadius;
+	auto rect = [&](float x, float y, float w, float h, DWORD color)
+	{
+		FRECT r = {p.x+x,p.y+y,p.x+x+w,p.y+y+h};
+		g_texman->DrawSprite(&r,pixel,color,0);
+	};
+	// A segmented ring leaves tanks, tracks and loot visible on the point.
+	for (int i=0; i<32; ++i)
+	{
+		const vec2d dir(PI2*i/32);
+		const vec2d at = p + dir*radius;
+		const vec2d tangent(-dir.y,dir.x);
+		g_texman->DrawSprite(pixel,0,0xcc171412,at.x,at.y,9,5,tangent);
+		g_texman->DrawSprite(pixel,0,accent,at.x,at.y,7,3,tangent);
+	}
+	rect(-9,-3,18,6,0xff191512);
+	rect(-6,-2,12,3,accent);
+	rect(-2,-79,5,77,0xc0191512);
+	rect(-1,-78,2,75,0xffeeeae3);
+	rect(-3,-82,6,6,0xff35ceff);
+	for (int i=0; i<18; ++i)
+	{
+		const float wave = roundf(2*sinf(i*0.42f-level._time*5));
+		const float notch = std::max(0,i-11);
+		const float y = -75+wave+notch;
+		rect(1+i*2,y-2,3,25-2*notch,0xff211914);
+		rect(1+i*2,y,2,21-2*notch,accent);
+		rect(1+i*2,y+17-2*notch,2,4,0x50000000);
+	}
+	const string_t label = owner ? owner->GetNick() : "Флаг";
+	const auto font = g_texman->FindSprite("font_default");
+	const float w = 7*label.size()+10;
+	rect(-w,-111,2*w,25,0xf0211914);
+	rect(-w,-88,2*w,2,accent);
+	g_texman->DrawBitmapText(p.x,p.y-108,font,0xffffffff,label,alignTextCT);
+}
+
 // This is the last world pass. Use the unlit alpha blend without resetting
 // the camera. Neither the shadow stencil nor headlights can cut into the void.
-static void DrawBattleOverlay(const Level &level, const FRECT &bounds)
+static void DrawBattleOverlay(const Level &level, const FRECT &bounds, const GC_Player *viewer)
 {
 	g_render->SetMode(RM_MEMORY);
 	const auto pixel = g_texman->FindSprite("royale_pixel");
+	// Only the shooter's own path bypasses occlusion. Other beams, impact
+	// effects and tanks stay in the normal visibility pass. The zone clips last.
+	if (viewer)
+	{
+		for (const auto &s : viewer->gaussTrace)
+		{
+			const float age = (level._time - s.time) / GC_Player::GaussTraceLifetime;
+			if (age < 0 || age >= 1) continue;
+			const vec2d delta = s.end - s.start;
+			const float len = delta.len();
+			const vec2d dir = delta / len, side(-dir.y,dir.x);
+			const float fade = std::min(1.f, (1-age)*1.6f);
+			auto stroke = [&](float width, SpriteColor color)
+			{
+				for (auto &channel : color.rgba) channel = BYTE(channel*fade);
+				const vec2d origin = s.start - side*(width/2);
+				g_texman->DrawSprite(pixel,0,color,origin.x,origin.y,len,width,dir);
+			};
+			stroke(4,0x990e0904);
+			stroke(2,s.advanced ? 0xfffcabff : 0xfffff881);
+		}
+	}
 	for (const auto &drop : level.drops)
 		if (drop.Active()) DrawAirDrop(drop, level._time, pixel);
 	auto fill = [&](FRECT r, DWORD color)
@@ -407,11 +472,12 @@ static void DrawBattleOverlay(const Level &level, const FRECT &bounds)
 	};
 	const int inset = level.BattleInset();
 	const FRECT safe = level.BattleArea(inset);
-	if (level._time >= Level::BattleShrinkStart && safe.right-safe.left > 2*CELL_SIZE)
+	if (level.BattleFlagActive()) DrawBattleFlag(level,pixel);
+	if (level._time >= Level::BattleShrinkStart && inset < level.BattleLastRing())
 	{
 		const float duration = level.BattleRingSeconds();
 		// Several rings can now be in the one-second warning phase at once.
-		const int last = int(level._sx/(2*CELL_SIZE))-1;
+		const int last = level.BattleLastRing();
 		for (int ring=inset+1; ring<=last; ++ring)
 		{
 			const float left = Level::BattleShrinkStart + ring*duration - level._time;
@@ -664,7 +730,7 @@ void WorldView::RenderInternal(const Level &level, const FRECT &world, float ang
 
 	if (!cameraPlayer)
 	{
-		if (level.IsBattleRoyale()) DrawBattleOverlay(level, bounds);
+		if (level.IsBattleRoyale()) DrawBattleOverlay(level, bounds, nullptr);
 		return;
 	}
 	std::vector<MyLine> markers;
@@ -696,15 +762,10 @@ void WorldView::RenderInternal(const Level &level, const FRECT &world, float ang
 		if( arrow )
 		{
 			vec2d tip = pos + forward * (nose + 10);
-			vec2d base = tip - forward * 6;
-			for( float offset : {-1.0f, 1.0f} )
-			{
-				const vec2d shadow = forward * offset;
-				markers.push_back({base - side * 5 + shadow, tip + shadow, 0xff191919});
-				markers.push_back({base + side * 5 + shadow, tip + shadow, 0xff191919});
-			}
-			markers.push_back({base - side * 5, tip, 0xffffffff});
-			markers.push_back({base + side * 5, tip, 0xffffffff});
+			clipObjects(true);
+			g_render->SetMode(RM_MEMORY);
+			fx::HeadingGlow(tip, forward);
+			g_render->SetMode(RM_WORLD);
 		}
 	}
 	clipObjects(true);
@@ -720,7 +781,7 @@ void WorldView::RenderInternal(const Level &level, const FRECT &world, float ang
 		DrawBackground(level, _texBack, bounds, true);
 		g_render->SetMode(RM_WORLD);
 	}
-	if (level.IsBattleRoyale()) DrawBattleOverlay(level, bounds);
+	if (level.IsBattleRoyale()) DrawBattleOverlay(level, bounds, cameraPlayer);
 }
 
 

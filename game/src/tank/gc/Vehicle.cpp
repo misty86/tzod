@@ -402,8 +402,50 @@ GC_Vehicle::~GC_Vehicle()
 {
 }
 
+static bool UsesRoyaleSpeeds(const GC_Vehicle &tank)
+{
+	return g_level->IsBattleRoyale() && (!tank.GetOwner() || tank.GetOwner()->GetClass() == "default");
+}
+
+// Invert the longitudinal friction step: v' = (v + (force/mass - Nx)*dt)*exp(-Mx*dt).
+static float RoyaleDrag(float mx)
+{
+	const float fps = std::max(1.0f, g_conf.sv_fps.GetFloat());
+	return fps * expm1f(mx / fps);
+}
+
+static constexpr float ramCruise = 9.5f;
+static constexpr float ramBoost = 18.78f;
+
+float GC_Vehicle::GetRamThrust() const
+{
+	if (!UsesRoyaleSpeeds(*this)) return 2000.0f;
+	return (ramBoost - ramCruise) * CELL_SIZE * RoyaleDrag(_Mx) / _inv_m;
+}
+
+static void ApplyRoyaleClass(const GC_Vehicle &tank, VehicleClass &vc)
+{
+	if (!g_level->IsBattleRoyale()) return;
+	if (UsesRoyaleSpeeds(tank))
+	{
+		// Cells per second, in AmmoIndex order. Preserve weapon mass and collision response.
+		static constexpr float speeds[] = {
+			6.2f, 9.0f, 6.1f, 8.0f, 7.0f, ramCruise, 6.0f, 8.5f, 12.88f, 10.2f
+		};
+		static_assert(sizeof(speeds)/sizeof(speeds[0]) == GC_Vehicle::AmmoTypes);
+		const int index = GC_Vehicle::AmmoIndex(tank.GetWeapon());
+		vc.maxLinSpeed = (index < 0 ? 9.0f : speeds[index]) * CELL_SIZE;
+		vc.enginePower = vc.m * (vc._Nx + vc.maxLinSpeed * RoyaleDrag(vc._Mx));
+	}
+	const float bonus = 1.0f + 0.1f * tank.battleSpeed;
+	vc.enginePower *= bonus;
+	vc.maxLinSpeed *= bonus;
+	vc.health = tank.GetHealthMax();
+}
+
 float GC_Vehicle::GetMaxSpeed() const
 {
+	if (UsesRoyaleSpeeds(*this)) return _maxLinSpeed;
 	return __min((_enginePower - _Nx) / _Mx, _maxLinSpeed);
 }
 
@@ -520,7 +562,8 @@ const char *GC_Vehicle::AmmoName(int index)
 }
 int GC_Vehicle::AmmoPack(int index)
 {
-	static constexpr int packs[AmmoTypes] = {16,54,14,28,12,500,14,40,210,400};
+	// Rockets, autocannon, cannon, plasma, Gauss, ram, BFG, discs, minigun, flamer.
+	static constexpr int packs[AmmoTypes] = {32,54,14,42,12,900,14,40,210,400};
 	return packs[index];
 }
 GC_Weapon *GC_Vehicle::BattleWeaponInReach() const
@@ -608,7 +651,7 @@ void GC_Vehicle::OnPickup(GC_Pickup *pickup, bool attached)
 				return;
 			}
 
-			if(g_level->IsBattleRoyale()) { vc.enginePower *= 1+0.1f*battleSpeed; vc.maxLinSpeed *= 1+0.1f*battleSpeed; vc.health=GetHealthMax(); }
+			ApplyRoyaleClass(*this, vc);
 			SetClass(vc);
 			_visual->SetClass(vc);
 		}
@@ -664,7 +707,7 @@ void GC_Vehicle::ResetClass()
 		return;
 	}
 
-	if(g_level->IsBattleRoyale()) { vc.enginePower *= 1+0.1f*battleSpeed; vc.maxLinSpeed *= 1+0.1f*battleSpeed; vc.health=GetHealthMax(); }
+	ApplyRoyaleClass(*this, vc);
 	SetClass(vc);
 	if( _visual )
 		_visual->SetClass(vc);
@@ -687,7 +730,12 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from, GC_
 
 	DamageDesc dd;
 	dd.damage = damage;
-	if(g_level->IsBattleRoyale() && damage>0) { if(from && from->GetVehicle()) dd.damage *= 1+0.1f*from->GetVehicle()->battleDamage; dd.damage /= 1+0.1f*battleArmor; }
+	if (damage > 0 && g_level->IsBattleRoyale())
+	{
+		if (ramAttacker) dd.damage *= RoyaleRamMultiplier;
+		if (from && from->GetVehicle()) dd.damage *= from->GetVehicle()->RoyaleDamageMultiplier();
+		dd.damage /= 1 + 0.1f * battleArmor;
+	}
 	dd.hit    = hit;
 	dd.from   = from;
 
@@ -825,11 +873,9 @@ void GC_Vehicle::TimeStepFixed(float dt)
 	ApplyState(_stateReal, dt);
 
 
-	//
-	// die if out of level bounds
-	//
-	if( GetPos().x < 0 || GetPos().x > g_level->_sx ||
-		GetPos().y < 0 || GetPos().y > g_level->_sy )
+	// Battle Royale handles elimination against the current safe area in Level.
+	if( (GetPos().x < 0 || GetPos().x > g_level->_sx ||
+		GetPos().y < 0 || GetPos().y > g_level->_sy) && !g_level->IsBattleRoyale() )
 	{
 		if( !TakeDamage(GetHealth(), GetPos(), GetOwner()) ) Kill();
 	}

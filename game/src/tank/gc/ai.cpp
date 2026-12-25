@@ -319,6 +319,14 @@ void GC_PlayerAI::RecoverMovement(VehicleState &state, float dt)
 	const vec2d pos = tank->GetPos();
 	const vec2d facing = tank->GetDirection();
 	const bool battle = g_level->IsBattleRoyale();
+	// A defender or a tank contesting the circle may deliberately hold still.
+	if (battle && g_level->BattleFlagActive() &&
+		(pos-g_level->BattleFlagCenter()).sqr() <= Level::BattleFlagRadius*Level::BattleFlagRadius)
+	{
+		_progressOrigin = pos;
+		_stickTime = _escapeTime = 0;
+		return;
+	}
 	if( _escapeTime <= 0 )
 	{
 		// Watch displacement, including failed turns and back-and-forth motion.
@@ -422,11 +430,14 @@ float GC_PlayerAI::CreatePath(float dst_x, float dst_y, float max_depth, bool bT
 	FieldCell &start = field(start_x, start_y);
 
 	// In a battle with limited ammunition use the open doorways for navigation.
-	const bool canBreakWalls = GetVehicle()->GetWeapon() && !g_level->IsBattleRoyale();
-	const bool shrinking = g_level->IsBattleRoyale() && g_level->BattleInset() > 0;
+	const bool battle = g_level->IsBattleRoyale();
+	const bool canBreakWalls = GetVehicle()->GetWeapon() && !battle;
+	const bool shrinking = battle && g_level->BattleInset() > 0;
 	const FRECT safe = shrinking ? g_level->BattleArea() : FRECT{};
-	auto CheckCell = [canBreakWalls, shrinking, safe](const FieldCell &cell)
+	auto CheckCell = [canBreakWalls, shrinking, safe, battle, &start](const FieldCell &cell)
 	{
+		// A pushed crate may cover the nearest node. Let the tank drive out.
+		if (battle && cell._crateCount && &cell != &start) return false;
 		if (shrinking && (cell.GetX()*CELL_SIZE < safe.left || cell.GetX()*CELL_SIZE >= safe.right ||
 		                  cell.GetY()*CELL_SIZE < safe.top || cell.GetY()*CELL_SIZE >= safe.bottom)) return false;
 		return canBreakWalls ? cell.Properties() != 0xff : cell.Properties() == 0;
@@ -1058,14 +1069,37 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 {
 	auto *tank = GetVehicle();
 	const vec2d pos = tank->GetPos();
-	const bool loaded = tank->HasBattleAmmo();
+	// A stack may have been pushed onto a route we are about to reuse.
+	if (!_path.empty())
+	{
+		auto it = FindNearPathNode(pos, nullptr, nullptr);
+		for (++it; it != _path.end() && (it->coord-pos).sqr() <= 36*CELL_SIZE*CELL_SIZE; ++it)
+		{
+			const int x = GRID_ALIGN(int(it->coord.x), CELL_SIZE);
+			const int y = GRID_ALIGN(int(it->coord.y), CELL_SIZE);
+			if (g_level->_field(x,y)._crateCount)
+			{
+				ClearPath();
+				break;
+			}
+		}
+	}
+	auto *weapon = tank->GetWeapon();
+	const int current = GC_Vehicle::AmmoIndex(weapon);
+	const bool loaded = current >= 0 && tank->battleAmmo[current] > 0;
+	const bool low = !loaded || tank->battleAmmo[current] * 4 <= GC_Vehicle::AmmoPack(current);
 	const bool canFight = loaded && !g_level->BattleTruce();
+	const bool ram = dynamic_cast<GC_Weap_Ram*>(weapon) != nullptr;
+	const bool closeRange = ram || dynamic_cast<GC_Weap_Minigun*>(weapon) || dynamic_cast<GC_Weap_Zippo*>(weapon);
 
-	// A sighting only changes the turret target. Driving continues independently.
+	// A short-range weapon can track a visible target before entering firing range.
 	GC_Vehicle *enemy = nullptr;
 	if (canFight)
 	{
-		float nearest = std::min(ws->fAttackRadius_max, AI_MAX_SIGHT * CELL_SIZE * BOT_VIEW_SCALE);
+		const float range = closeRange ? std::max(ws->fAttackRadius_max, 13.0f * CELL_SIZE) : ws->fAttackRadius_max;
+		// Finite weapons can now reach past 30 cells. IsTargetVisible still
+		// enforces the shared field of view and line of sight.
+		float nearest = range == FLT_MAX ? AI_MAX_SIGHT * CELL_SIZE * BOT_VIEW_SCALE : range;
 		FOREACH(g_level->GetList(LIST_vehicles), GC_Vehicle, other)
 		{
 			if (other == tank || other->IsKilled() || !other->GetOwner()) continue;
@@ -1085,8 +1119,10 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 	{
 		return radius - std::max(fabsf(point.x - center.x), fabsf(point.y - center.y));
 	};
-	const float buffer = std::min(8.0f * CELL_SIZE, radius * 0.3f);
+	const bool shrinking = g_level->BattleInset() > 0;
+	const float buffer = std::min((shrinking ? 14.0f : 8.0f) * CELL_SIZE, radius * 0.3f);
 	const bool escaping = margin(pos) < buffer;
+	const float lootMargin = shrinking || escaping ? buffer : buffer * 0.5f;
 	auto move = [&](const vec2d &dest, GC_Pickup *item)
 	{
 		if (CreatePath(dest.x, dest.y, AI_MAX_DEPTH, false, ws) < 0) return false;
@@ -1097,6 +1133,37 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 		return true;
 	};
 
+	// Keep aiming while capturing. Give unarmed bots time to rearm before
+	// the last rush, and do not let the ram boost carry a defender away.
+	if (g_level->BattleFlagActive() && (loaded || controlsBattleFlag || g_level->_time >= Level::BattleDuration-15))
+	{
+		if (ram && enemy && (enemy->GetPos()-center).sqr() > Level::BattleFlagRadius*Level::BattleFlagRadius)
+			FreeTarget();
+		if ((center-pos).sqr() <= Level::BattleFlagRadius*Level::BattleFlagRadius)
+		{
+			_pickupCurrent = nullptr;
+			ClearPath();
+			_arrivalPoint = pos;
+			_backTime = 0;
+			return;
+		}
+		if (!_pickupCurrent && !_path.empty() && (_path.back().coord-center).sqr() < 1) return;
+		if (move(center,nullptr)) return;
+	}
+
+	// Follow a moving target through the driving grid (water can be shot across).
+	// Reuse the route until the opponent has moved at least one tile.
+	if (enemy && closeRange && !escaping && margin(enemy->GetPos()) >= buffer &&
+		g_level->_time >= _battleExploreUntil && (ram || tank->GetHealth() >= 150) &&
+		(ram || (enemy->GetPos() - pos).len() > ws->fAttackRadius_max * 0.6f))
+	{
+		const vec2d dest = enemy->GetPos();
+		if (!_pickupCurrent && !_path.empty() && (_path.back().coord - dest).sqr() < CELL_SIZE*CELL_SIZE) return;
+		if (move(dest, nullptr)) return;
+	}
+	// A ram's trigger accelerates the tank. Never boost away from an escape route.
+	if (ram) FreeTarget();
+
 	// Prefer a usable gun when empty. Check every nearby supply, keeping a
 	// small preference for the current route so competing goals do not alternate.
 	struct Supply { float cost; GC_Pickup *item; };
@@ -1106,8 +1173,7 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 		if (g_level->_time < _battleExploreUntil) break;
 		if (item->IsKilled() || item->GetCarrier() || !item->GetVisible()) continue;
 		const vec2d dest = item->GetPos();
-		if (!InBotView(pos, dest) || margin(dest) < buffer * 0.5f) continue;
-		if (escaping && margin(dest) < buffer) continue;
+		if (!InBotView(pos, dest) || margin(dest) < lootMargin) continue;
 		float cost = (dest - pos).len() / CELL_SIZE;
 		if (cost > AI_MAX_SIGHT) continue;
 		if (auto *gun = dynamic_cast<GC_Weapon*>(item))
@@ -1115,12 +1181,17 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 			const int slot = GC_Vehicle::AmmoIndex(gun);
 			if (slot < 0 || (!gun->battlePack && tank->battleAmmo[slot] == 0)) continue;
 			if (!loaded) cost -= 24;
-			else if (tank->GetWeapon()->GetType() == gun->GetType()) cost -= 5;
+			else if (slot == current)
+			{
+				if (!gun->battlePack) continue;
+				cost -= low ? 12 : 5;
+			}
+			else if (!low && (!closeRange || enemy)) continue;
 		}
 		else if (dynamic_cast<GC_pu_Ammo*>(item))
-			cost -= loaded ? 4 : 9;
+			cost -= low && weapon ? 14 : 4;
 		else if (dynamic_cast<GC_pu_Health*>(item) && tank->GetHealth() < 150)
-			cost -= 8;
+			cost -= 14;
 		if (item == GetRawPtr(_pickupCurrent)) cost -= 3;
 		supplies.push_back({cost,item});
 	}
@@ -1135,9 +1206,10 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 	// The radio beacon is public, even when the crate is outside visual range.
 	if (!escaping && g_level->_time >= _battleExploreUntil)
 	{
-		for (const auto &drop : g_level->drops)
+		for (size_t i = 0; i < std::size(g_level->drops); ++i)
 		{
-			if (!drop.MarkedFor(checkedDrops) || margin(drop.pos) < buffer) continue;
+			const auto &drop = g_level->drops[i];
+			if (!g_level->IsDropMarked(i, checkedDrops) || margin(drop.pos) < buffer) continue;
 			const float distance = (pos-drop.pos).len();
 			if (distance < CELL_SIZE || distance > 36*CELL_SIZE) continue;
 			if (!_path.empty() && (_path.back().coord-drop.pos).sqr() < 1) return;
@@ -1868,6 +1940,9 @@ void GC_PlayerAI::DoState(VehicleState *pVehState, const AIWEAPSETTINGS *ws, boo
 				&norm
 			);
 
+			if( o && o == GetRawPtr(_target) && g_level->IsBattleRoyale() &&
+				dynamic_cast<GC_Weap_Ram*>(GetVehicle()->GetWeapon()) )
+				continue;
 			if( digging && o && (o->GetType() == GC_Wall::GetTypeStatic() || o == GetRawPtr(_target)) )
 				continue;
 			if( o )

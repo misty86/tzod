@@ -44,6 +44,7 @@ enum RenderMode
 	RM_NIGHT_TERRAIN = 3,
 	RM_MEMORY        = 4,
 	RM_MEMORY_UNLIT  = 5,
+	RM_WHITE_MASK    = 6,
 	//-------------------
 	RM_FORCE32BIT    = 0xffffffff
 };

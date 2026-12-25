@@ -6,6 +6,7 @@
 #include "Player.h"
 #include "Vehicle.h"
 #include "Weapons.h"
+#include "crate.h"
 #include "Sound.h"
 #include "Effects.h"
 
@@ -232,12 +233,27 @@ vec2d GC_RigidBodyDynamic::GetBrakingLength() const
 
 void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 {
-	vec2d dx = _lv * dt;
+	const auto *vehicle = dynamic_cast<const GC_Vehicle*>(this);
+	const auto *visual = dynamic_cast<const GC_VehicleVisualDummy*>(this);
+	const auto *carrier = vehicle ? vehicle : visual ? visual->GetParentVehicle() : nullptr;
+	vec2d next = GetPos() + _lv * dt;
 	vec2d da(_av * dt);
-
-	MoveTo(GetPos() + dx);
 	vec2d dirTmp = Vec2dAddDirection(GetDirection(), da);
 	dirTmp.Normalize();
+
+	// Both the simulated tank and its local prediction must stop at the hull,
+	// including when a turn pushes a corner past the edge.
+	const bool solidEdge = carrier && g_level->_time < Level::BattleShrinkStart && g_level->IsBattleRoyale();
+	vec2d edge(0, 0);
+	if (solidEdge)
+	{
+		const float x = fabsf(dirTmp.x), y = fabsf(dirTmp.y);
+		edge.x = x * GetHalfLength() + y * GetHalfWidth();
+		edge.y = y * GetHalfLength() + x * GetHalfWidth();
+		next.x = std::clamp(next.x, edge.x, g_level->_sx - edge.x);
+		next.y = std::clamp(next.y, edge.y, g_level->_sy - edge.y);
+	}
+	MoveTo(next);
 	SetDirection(dirTmp);
 
 
@@ -319,9 +335,6 @@ void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 	c.obj1_d   = this;
 
 	vec2d myHalfSize(GetHalfLength(), GetHalfWidth());
-	const auto *vehicle = dynamic_cast<const GC_Vehicle*>(this);
-	const auto *visual = dynamic_cast<const GC_VehicleVisualDummy*>(this);
-	const auto *carrier = vehicle ? vehicle : visual ? visual->GetParentVehicle() : nullptr;
 	const bool assist = bal::tank_wall_assist >= 0.5f && carrier &&
 		!dynamic_cast<const GC_Weap_Ram*>(carrier->GetWeapon());
 	size_t wallContact = _contacts.size();
@@ -396,6 +409,12 @@ void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 		const float easedSpeed = copysignf(std::max(0.0f, fabsf(lateralSpeed) - dryLoss), lateralSpeed) * expf(-_My * dt);
 		_lv += dir_y * (easedSpeed - vy);
 	}
+	if (solidEdge)
+	{
+		// Cancel only outward motion. Sliding along the edge and reversing stay possible.
+		if ((next.x <= edge.x && _lv.x < 0) || (next.x >= g_level->_sx - edge.x && _lv.x > 0)) _lv.x = 0;
+		if ((next.y <= edge.y && _lv.y < 0) || (next.y >= g_level->_sy - edge.y && _lv.y > 0)) _lv.y = 0;
+	}
 }
 
 float GC_RigidBodyDynamic::geta_s(const vec2d &n, const vec2d &c, const GC_RigidBodyStatic *obj) const
@@ -408,15 +427,19 @@ float GC_RigidBodyDynamic::geta_s(const vec2d &n, const vec2d &c, const GC_Rigid
 		);
 }
 
+static float ContactImpulse(const GC_RigidBodyDynamic &body, const vec2d &n, const vec2d &c,
+                            const vec2d &otherPos, const vec2d &velocityDelta, float otherSpin,
+                            float otherInvMass, float otherInvInertia)
+{
+	const float k1 = n.x*(c.y-body.GetPos().y) - n.y*(c.x-body.GetPos().x);
+	const float k2 = n.y*(c.x-otherPos.x) - n.x*(c.y-otherPos.y);
+	return 2 * (n.y*velocityDelta.y + n.x*velocityDelta.x + body._av*k1 + otherSpin*k2) /
+		(k1*k1*body._inv_i + k2*k2*otherInvInertia + n.sqr()*(body._inv_m+otherInvMass));
+}
+
 float GC_RigidBodyDynamic::geta_d(const vec2d &n, const vec2d &c, const GC_RigidBodyDynamic *obj) const
 {
-	float k1 = n.x*(c.y-GetPos().y) - n.y*(c.x-GetPos().x);
-	float k2 = n.y*(c.x-obj->GetPos().x) - n.x*(c.y-obj->GetPos().y);
-	return (float)
-		(
-			2 * ( n.y*(obj->_lv.y-_lv.y) + n.x*(obj->_lv.x-_lv.x) + _av*k1 + obj->_av*k2 ) /
-			( k1*k1*_inv_i + k2*k2*obj->_inv_i + n.sqr() * (_inv_m+obj->_inv_m) )
-		);
+	return ContactImpulse(*this, n, c, obj->GetPos(), obj->_lv-_lv, obj->_av, obj->_inv_m, obj->_inv_i);
 }
 
 void GC_RigidBodyDynamic::PushState()
@@ -431,6 +454,21 @@ void GC_RigidBodyDynamic::PopState()
 	_contactsStack.pop();
 }
 
+static void RamObstacle(GC_Vehicle &tank, GC_RigidBodyStatic &target, const vec2d &normal, const vec2d &hit)
+{
+	if (tank._lv * normal >= 0 || !dynamic_cast<GC_Weap_Ram*>(tank.GetWeapon())) return;
+	// Match a standard unarmoured tank for damage only. A light crate's actual
+	// impulse can be below the damage threshold even at full boost.
+	const auto *crate = dynamic_cast<const GC_Crate*>(&target);
+	if (!crate && target.GetType() != GC_Wall::GetTypeStatic()) return;
+	const vec2d relative = crate ? crate->_lv-tank._lv : -tank._lv;
+	const float impulse = bal::collision_bounce * ContactImpulse(tank, normal, hit, target.GetPos(),
+		relative, crate ? crate->_av : 0.0f, 1.0f/bal::default_mass, 1.0f/bal::default_inertia);
+	if (impulse/60 <= 3) return;
+	const float damage = impulse/60 * tank._percussion * bal::default_fragility;
+	target.TakeDamage(damage * GC_Vehicle::RoyaleRamMultiplier * tank.RoyaleDamageMultiplier(), hit, tank.GetOwner());
+}
+
 static void ApplyCollisionDamage(GC_RigidBodyDynamic *target, float damage, const vec2d &hit,
                                  GC_Player *owner, GC_Vehicle *ramAttacker)
 {
@@ -443,11 +481,14 @@ static void ApplyCollisionDamage(GC_RigidBodyDynamic *target, float damage, cons
 
 void GC_RigidBodyDynamic::ProcessResponse(float dt)
 {
+	const bool battle = g_level->IsBattleRoyale();
 	// Classify a charge before the solver changes the contact velocities.
 	for( Contact &contact : _contacts )
 	{
 		auto *first = dynamic_cast<GC_Vehicle*>(contact.obj1_d);
 		auto *second = dynamic_cast<GC_Vehicle*>(contact.obj2_d);
+		// Only tank pairs exchange damage. Obstacle ramming is one-way.
+		contact.damageOnImpact = !battle || (first && second);
 		if( !first )
 			continue;
 
@@ -491,7 +532,15 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 				bool o1 = !it->obj1_d->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM);
 				bool o2 = !it->obj2_s->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM);
 
-				if( nd > 3 && o1 && o2 )
+				// Process a charge once, before the solver pushes the crate away.
+				if (i == 0 && !it->damageOnImpact && o1 && o2 && !g_level->BattleTruce())
+				{
+					if (auto *tank = dynamic_cast<GC_Vehicle*>(it->obj1_d))
+						RamObstacle(*tank, *it->obj2_s, it->n, it->o);
+					else if (auto *tank = dynamic_cast<GC_Vehicle*>(it->obj2_d))
+						RamObstacle(*tank, *it->obj1_d, -it->n, it->o);
+				}
+				if( it->damageOnImpact && nd > 3 && o1 && o2 )
 				{
 					if( it->obj2_d )
 					{

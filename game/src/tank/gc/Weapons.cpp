@@ -230,9 +230,21 @@ void GC_Weapon::ProcessRotate(float dt)
 	OnUpdateView();
 }
 
+class AimMarkerSprite final : public GC_EffectSprite
+{
+public:
+	void Draw() const override
+	{
+		static const TextureCache thin("indicator_crosshair2");
+		g_render->SetMode(RM_MEMORY);
+		fx::AimMarker(GetPosPredicted(), GetDirection(), GetTexture()==thin.GetTexture());
+		g_render->SetMode(RM_WORLD);
+	}
+};
+
 void GC_Weapon::SetCrosshair()
 {
-	_crosshair = WrapRawPtr(new GC_EffectSprite());
+	_crosshair = WrapRawPtr(new AimMarkerSprite());
 	_crosshair->SetTexture("indicator_crosshair1");
 	_crosshair->SetZ(Z_VEHICLE_LABEL);
 }
@@ -461,7 +473,7 @@ void GC_Weap_RocketLauncher::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.2f);
 	pSettings->fProjectileSpeed   = SPEED_ROCKET;
-	pSettings->fAttackRadius_max  = bal::rockets_range * CELL_SIZE;
+	pSettings->fAttackRadius_max  = g_level->WeaponRange(bal::rockets_range);
 	pSettings->fAttackRadius_min  = 100.0f;
 	pSettings->fAttackRadius_crit =  40.0f;
 	pSettings->fDistanceMultipler = _advanced ? 1.2f : 3.5f;
@@ -659,7 +671,7 @@ void GC_Weap_AutoCannon::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.1f);
 	pSettings->fProjectileSpeed   = SPEED_ACBULLET;
-	pSettings->fAttackRadius_max  = bal::autocannon_range * CELL_SIZE;
+	pSettings->fAttackRadius_max  = weapon_range::Autocannon();
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit =   0;
 	pSettings->fDistanceMultipler = _advanced ? 3.3f : 13.0f;
@@ -716,7 +728,7 @@ void GC_Weap_Cannon::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload    = bal::cannon_reload;
+	_timeReload    = bal::cannon_reload * (g_level->IsBattleRoyale() ? 1.05f : 1.0f);
 	_time_smoke_dt = 0;
 	_time_smoke    = 0;
 
@@ -778,7 +790,7 @@ void GC_Weap_Cannon::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.1f);
 	pSettings->fProjectileSpeed   = SPEED_TANKBULLET;
-	pSettings->fAttackRadius_max  = bal::cannon_range * CELL_SIZE;
+	pSettings->fAttackRadius_max  = g_level->WeaponRange(bal::cannon_range);
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit = _advanced ? 64.0f : 0;
 	pSettings->fDistanceMultipler = _advanced ? 2.0f : 8.0f;
@@ -869,7 +881,7 @@ void GC_Weap_Plazma::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.2f);
 	pSettings->fProjectileSpeed   = SPEED_PLAZMA;
-	pSettings->fAttackRadius_max  = bal::plazma_range * CELL_SIZE;
+	pSettings->fAttackRadius_max  = weapon_range::Plasma();
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit = 0;
 	pSettings->fDistanceMultipler = _advanced ? 2.0f : 8.0f;  // fixme
@@ -899,7 +911,7 @@ void GC_Weap_Gauss::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = bal::gauss_reload;
+	_timeReload = bal::gauss_reload * (g_level->IsBattleRoyale() ? 1.10f : 1.0f);
 
 //return;
 //	veh->SetMaxHP(70);
@@ -1076,7 +1088,8 @@ void GC_Weap_Ram::Fire()
 		_firingCounter = 2;
 		if( GC_RigidBodyDynamic *owner = dynamic_cast<GC_RigidBodyDynamic *>(GetCarrier()) )
 		{
-			owner->ApplyForce(GetDirectionReal() * 2000);
+			const auto *tank = dynamic_cast<GC_Vehicle *>(owner);
+			owner->ApplyForce(GetDirectionReal() * (tank ? tank->GetRamThrust() : 2000.0f));
 		}
 	}
 }
@@ -1125,10 +1138,10 @@ void GC_Weap_Ram::TimeStepFixed(float dt)
 			GC_RigidBodyDynamic *veh = static_cast<GC_RigidBodyDynamic *>(GetCarrier());
 
 			vec2d v = veh->_lv;
+			const float length = std::max(0.01f, g_level->WeaponRange(bal::ram_range));
 
 			// основная струя
 			{
-				const float length = std::max(0.01f, bal::ram_range * CELL_SIZE);
 				const vec2d &a = GetDirectionReal();
 				vec2d emitter = GetPos() - a * 20.0f;
 				vec2d hit;
@@ -1141,7 +1154,6 @@ void GC_Weap_Ram::TimeStepFixed(float dt)
 			// боковые струи
 			for( float l = -1; l < 2; l += 2 )
 			{
-				const float length = std::max(0.01f, bal::ram_range * CELL_SIZE);
 				vec2d a = Vec2dAddDirection(GetDirectionReal(), vec2d(l * 0.15f));
 				vec2d emitter = GetPos() - a * 15.0f + vec2d( -a.y, a.x) * l * 17.0f;
 				vec2d hit;
@@ -1250,7 +1262,7 @@ void GC_Weap_BFG::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.01f);
 	pSettings->fProjectileSpeed   = SPEED_BFGCORE;
-	pSettings->fAttackRadius_max  = bal::bfg_range * CELL_SIZE;
+	pSettings->fAttackRadius_max  = weapon_range::Bfg();
 	pSettings->fAttackRadius_min  = 200;
 	pSettings->fAttackRadius_crit =   0;
 	pSettings->fDistanceMultipler = _advanced ? 13.0f : 20.0f;
@@ -1361,7 +1373,7 @@ void GC_Weap_Ripper::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.2f);
 	pSettings->fProjectileSpeed   = SPEED_DISK;
-	pSettings->fAttackRadius_max  = bal::ripper_range * CELL_SIZE;
+	pSettings->fAttackRadius_max  = weapon_range::Ripper();
 	pSettings->fAttackRadius_min  = 500;
 	pSettings->fAttackRadius_crit =  60;
 	pSettings->fDistanceMultipler = _advanced ? 2.2f : 40.0f;
@@ -1442,11 +1454,11 @@ void GC_Weap_Minigun::Detach()
 
 void GC_Weap_Minigun::SetCrosshair()
 {
-	_crosshair = WrapRawPtr(new GC_EffectSprite());
+	_crosshair = WrapRawPtr(new AimMarkerSprite());
 	_crosshair->SetTexture("indicator_crosshair2");
 	_crosshair->SetZ(Z_VEHICLE_LABEL);
 
-	_crosshairLeft = WrapRawPtr(new GC_EffectSprite());
+	_crosshairLeft = WrapRawPtr(new AimMarkerSprite());
 	_crosshairLeft->SetTexture("indicator_crosshair2");
 	_crosshairLeft->SetZ(Z_VEHICLE_LABEL);
 	_crosshairLeft->SetVisible(ShowsCrosshair());
@@ -1496,7 +1508,7 @@ void GC_Weap_Minigun::SetupAI(AIWEAPSETTINGS *pSettings)
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.3f);
 	pSettings->fProjectileSpeed   = SPEED_BULLET;
-	pSettings->fAttackRadius_max  = bal::minigun_range * CELL_SIZE;
+	pSettings->fAttackRadius_max  = weapon_range::Minigun();
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit =   0;
 	pSettings->fDistanceMultipler = _advanced ? 5.0f : 10.0f;
@@ -1647,8 +1659,8 @@ void GC_Weap_Zippo::SetupAI(AIWEAPSETTINGS *pSettings)
 {
 	pSettings->bNeedOutstrip      = TRUE;
 	pSettings->fMaxAttackAngleCos = cos(0.5f);
-	pSettings->fProjectileSpeed   = SPEED_FIRE;
-	pSettings->fAttackRadius_max  = bal::zippo_range * CELL_SIZE;
+	pSettings->fProjectileSpeed   = SPEED_FIRE * g_level->WeaponRangeScale();
+	pSettings->fAttackRadius_max  = weapon_range::Flamer();
 	pSettings->fAttackRadius_min  = 100;
 	pSettings->fAttackRadius_crit =  10;
 	pSettings->fDistanceMultipler = _advanced ? 5.0f : 10.0f;
@@ -1678,8 +1690,9 @@ void GC_Weap_Zippo::TimeStepFixed(float dt)
 				a *= (1 - g_level->net_frand(0.2f));
 
 				if (!SpendBattleAmmo()) break;
-				GC_FireSpark *tmp = new GC_FireSpark(GetPos() + a * 18.0f, 
-					vvel + a * SPEED_FIRE, GetCarrier(), GetCarrier()->GetOwner(), _advanced);
+				// Drag and lifetime also limit reach. Scale the jet, not the carrier's velocity.
+				GC_FireSpark *tmp = new GC_FireSpark(GetPos() + a * 18.0f,
+					vvel + a * (SPEED_FIRE * g_level->WeaponRangeScale()), GetCarrier(), GetCarrier()->GetOwner(), _advanced);
 				// configure the spark before its first step: the step may hit something,
 				// kill the spark and free it
 				tmp->SetLifeTime(_timeFire * bal::zippo_length);

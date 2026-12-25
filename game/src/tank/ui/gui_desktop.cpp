@@ -347,9 +347,13 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 		int seconds = std::max(0, int(ceil(Level::BattleDuration-g_level->_time)));
 		int count = 0;
 		unsigned checkedDrops = 0;
-		string_t winner;
+		GC_Player *winner = nullptr;
 		FOREACH(g_level->GetList(LIST_players), GC_Player, player)
-			if (player->GetVehicle()) { ++count; winner = player->GetNick(); }
+			if (player->GetVehicle())
+			{
+				++count;
+				if (player->battleResult.place == 1) winner = player;
+			}
 		char clock[32];
 		sprintf_s(clock, "%02d:%02d  |  %d/32", seconds/60, seconds%60, count);
 		FRECT box = {center-130, 4, center+130, 35};
@@ -385,24 +389,55 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 				dc->DrawBitmapText(center, GetHeight()-79, font, 0xffffffff, hint, alignTextCT);
 			}
 			int current=GC_Vehicle::AmmoIndex(v->GetWeapon());
-			FRECT inventory={8,8,232,226};
+			const float hp = std::max(0.0f, v->GetHealth());
+			const float maxHp = v->GetHealthMax();
+			const float fraction = maxHp > 0 ? std::min(1.0f, hp / maxHp) : 0;
+			const auto pixel = g_texman->FindSprite("royale_pixel");
+			FRECT health = {8,8,232,48};
+			dc->DrawSprite(&health,pixel,0xe0251c15,0);
+			char hpText[48];
+			sprintf_s(hpText,"HP  %d / %d",int(ceilf(hp)),int(ceilf(maxHp)));
+			dc->DrawBitmapText(16,12,font,0xffffffff,hpText);
+			FRECT bar = {16,35,224,42};
+			dc->DrawSprite(&bar,pixel,0xff443931,0);
+			if (fraction > 0)
+			{
+				bar.right = bar.left + (bar.right - bar.left) * fraction;
+				const DWORD color = fraction <= 0.25f ? 0xff5757ff : fraction <= 0.5f ? 0xff48cfff : 0xff83dd65;
+				dc->DrawSprite(&bar,pixel,color,0);
+			}
+			FRECT inventory={8,52,232,270};
 			dc->DrawSprite(&inventory,panel,0xc0252525,0);
-			dc->DrawBitmapText(16,14,font,0xffffffff,current>=0 ? string_t(GC_Vehicle::AmmoName(current))+"  "+std::to_string(v->battleAmmo[current]) : "Unarmed");
+			dc->DrawBitmapText(16,58,font,0xffffffff,current>=0 ? string_t(GC_Vehicle::AmmoName(current))+"  "+std::to_string(v->battleAmmo[current]) : "Unarmed");
 			for(int i=0;i<GC_Vehicle::AmmoTypes;++i)
-				dc->DrawBitmapText(16,36+i*18,font,i==current?0xff80e0ff:0xffdddddd,string_t(GC_Vehicle::AmmoName(i))+"  "+std::to_string(v->battleAmmo[i]));
-			FRECT boosts={8,230,232,308};
+				dc->DrawBitmapText(16,80+i*18,font,i==current?0xff80e0ff:0xffdddddd,string_t(GC_Vehicle::AmmoName(i))+"  "+std::to_string(v->battleAmmo[i]));
+			FRECT boosts={8,274,232,352};
 			dc->DrawSprite(&boosts,panel,0xc0252525,0);
 			char values[120];
 			sprintf_s(values,"Урон      +%d%%\nБроня     +%d%%\nСкорость  +%d%%",
 				v->battleDamage*10,v->battleArmor*10,v->battleSpeed*10);
-			dc->DrawBitmapText(16,239,font,0xffffffff,values);
+			dc->DrawBitmapText(16,283,font,0xffffffff,values);
 			break;
 		}
 		if (g_level->_limitHit)
-			dc->DrawBitmapText(center, GetHeight()/2, font, 0xffffffff, count==1 ? "Победитель  "+winner : "Ничья", alignTextCT);
-		else for (const auto &drop : g_level->drops)
 		{
-			if (!drop.MarkedFor(checkedDrops) || g_level->_time >= drop.landing+4) continue;
+			const string_t title = !winner ? "Ничья" :
+				(count > 1 ? "Победа за флаг  " : "Победитель  ") + winner->GetNick();
+			dc->DrawBitmapText(center, GetHeight()/2, font, 0xffffffff, title, alignTextCT);
+		}
+		else if (g_level->BattleFlagActive())
+		{
+			auto *owner = g_level->BattleFlagOwner();
+			const string_t label = owner ? "Флаг  " + owner->GetNick() : "Захватите флаг";
+			const float halfWidth = 7*label.size() + 16;
+			FRECT notice = {center-halfWidth,39,center+halfWidth,69};
+			dc->DrawSprite(&notice,panel,0xee29231e,0);
+			dc->DrawBitmapText(center,45,font,0xffffffff,label,alignTextCT);
+		}
+		else for (size_t i = 0; i < std::size(g_level->drops); ++i)
+		{
+			const auto &drop = g_level->drops[i];
+			if (!g_level->IsDropMarked(i, checkedDrops) || g_level->_time >= drop.landing+4) continue;
 			const int left = int(ceilf(drop.landing-g_level->_time));
 			const string_t text = left > 0 ? "Авиасброс через " + std::to_string(left) + " с" : "Груз на земле";
 			FRECT notice = {center-162,40,center+162,92};
@@ -453,12 +488,10 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 				dc->DrawSprite(&cell,pixel,tint,0);
 			}
 			auto fill = [&](FRECT r, DWORD color) { dc->DrawSprite(&r, pixel, color, 0); };
-			if (g_level->_time >= Level::BattleShrinkStart && safe.right-safe.left > scale*CELL_SIZE*2)
+			if (g_level->_time >= Level::BattleShrinkStart && !g_level->BattleFlagActive())
 			{
 				// Forecast 30 seconds ahead, including the shift towards the final junction.
-				int limit = int(g_level->_sx / (2*CELL_SIZE))-1;
-				const int next = int((g_level->_time+30-Level::BattleShrinkStart)/g_level->BattleRingSeconds());
-				const FRECT f = toMap(g_level->BattleArea(std::min(limit,next)));
+				const FRECT f = toMap(g_level->BattleArea(g_level->BattleInsetAt(g_level->_time+30)));
 				fill({f.left,f.top,f.right,f.top+1},0xff5fe6ff);
 				fill({f.left,f.bottom-1,f.right,f.bottom},0xff5fe6ff);
 				fill({f.left,f.top,f.left+1,f.bottom},0xff5fe6ff);
@@ -479,9 +512,11 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 				fill({x-w,y-7,x+w,y+7},0xe0211812);
 				dc->DrawBitmapText(x,y-5,siteFont,0xffffffff,site.label,alignTextCT);
 			}
-			for (const auto &drop : g_level->drops)
+			for (size_t i = 0; i < std::size(g_level->drops); ++i)
 			{
-				if (!drop.MarkedFor(checkedDrops)) continue;
+				if (g_level->BattleFlagActive()) break;
+				const auto &drop = g_level->drops[i];
+				if (!g_level->IsDropMarked(i, checkedDrops)) continue;
 				const float x = left + drop.pos.x*scale, y = top + drop.pos.y*scale;
 				const float r = 9+2*sinf(g_level->_time*5);
 				fill({x-r,y-r,x+r,y+r},0x70244870);
@@ -491,6 +526,14 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 				fill({x-6,y-2,x+6,y},0xffffffff);
 				fill({x-16,y+11,x+16,y+24},0xee251b12);
 				dc->DrawBitmapText(x,y+12,siteFont,0xffffffff,"Груз",alignTextCT);
+			}
+			if (g_level->BattleFlagActive())
+			{
+				const float x = (safe.left+safe.right)/2, y = (safe.top+safe.bottom)/2;
+				fill({x-1,y-22,x+1,y},0xffffffff);
+				fill({x+1,y-22,x+15,y-13},0xff35ceff);
+				fill({x-18,y-38,x+18,y-24},0xee251b12);
+				dc->DrawBitmapText(x,y-37,siteFont,0xffffffff,"Флаг",alignTextCT);
 			}
 			FOREACH(g_level->GetList(LIST_players), GC_Player, p)
 			{

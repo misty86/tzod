@@ -27,6 +27,7 @@ class GC_RigidBodyDynamic : public GC_RigidBodyStatic
 		GC_Vehicle *secondRam = nullptr;
 		bool protectFirstRam = false;
 		bool protectSecondRam = false;
+		bool damageOnImpact = true;
 		bool assistAtWall = false;
 //		bool  inactive;
 	};

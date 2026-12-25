@@ -17,6 +17,9 @@ public:
 	unsigned long _mySession;        // сессия, в которой данная клетка была проверена
 	//-----------------------------
 	GC_RigidBodyStatic **_ppObjects;
+	// Moving crates can overlap the same driving node. Keep them out of the
+	// static obstacle list (also used to select walls to shoot).
+	unsigned short _crateCount = 0;
 	unsigned char _objCount;
 	unsigned char _prop;             // 0 - свободно, 1 - пробиваемо, 0xFF - непробиваемо
 	//-----------------------------

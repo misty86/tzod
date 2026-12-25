@@ -331,28 +331,39 @@ FRECT Level::BattleBounds(const BattleRegion &region) const
 
 float Level::BattleRingSeconds() const
 {
-	// One ring removes two tiles from each dimension. Leave 16 tiles when the final minute starts.
-	return (BattleFinalMinute - BattleShrinkStart) / (_sx / (2 * CELL_SIZE) - 8);
+	return (BattleFinalMinute - BattleShrinkStart) / BattleLastRing();
 }
 
-int Level::BattleInset() const
+int Level::BattleInsetAt(float seconds) const
 {
-	const int limit = int(_sx / (2 * CELL_SIZE)) - 1;
-	const float rings = (_time - BattleShrinkStart) * (limit + 1 - 8) / (BattleFinalMinute - BattleShrinkStart);
-	return std::clamp(int(rings), 0, limit);
+	if (seconds >= BattleFinalMinute) return BattleLastRing();
+	if (seconds <= BattleShrinkStart) return 0;
+	return std::min(int((seconds - BattleShrinkStart) / BattleRingSeconds()), BattleLastRing()-1);
+}
+
+vec2d Level::BattleFlagCenter() const
+{
+	const auto *finish = dynamic_cast<GC_Actor*>(FindObject("battle_final"));
+	return finish ? finish->GetPos() : vec2d(_sx/2, _sy/2);
+}
+
+GC_Player *Level::BattleFlagOwner() const
+{
+	FOREACH(GetList(LIST_players), GC_Player, p)
+		if (!p->IsKilled() && p->GetVehicle() && p->controlsBattleFlag) return p;
+	return nullptr;
 }
 
 FRECT Level::BattleArea(int inset) const
 {
-	// Round the shift to whole tiles. Each edge moves zero, one or two
-	// tiles per step and can never reopen a previously eliminated tile.
-	const auto *finish = dynamic_cast<GC_Actor*>(FindObject("battle_final"));
+	// On the last step trim half a tile on each side of the 16x16 square.
+	// Finish the centre shift first so no eliminated ground can reopen.
 	const vec2d half(_sx/2, _sy/2);
-	const vec2d delta = finish ? finish->GetPos() - half : vec2d(0,0);
-	const float progress = std::min(1.0f, inset / (half.x/CELL_SIZE - 8));
+	const vec2d delta = BattleFlagCenter() - half;
+	const float progress = std::min(1.0f, float(inset) / (BattleLastRing()-1));
 	const float dx = roundf(delta.x * progress / CELL_SIZE) * CELL_SIZE;
 	const float dy = roundf(delta.y * progress / CELL_SIZE) * CELL_SIZE;
-	const float edge = inset * CELL_SIZE;
+	const float edge = std::min(float(inset * CELL_SIZE), half.x - BattleFinalSide * CELL_SIZE / 2.0f);
 	return {edge + dx, edge + dy, _sx - edge + dx, _sy - edge + dy};
 }
 
@@ -363,21 +374,23 @@ static bool InsideBattleArea(const FRECT &area, const vec2d &pos)
 
 void Level::UpdateAirDrops(const FRECT &area)
 {
-	int index = 0;
-	for (auto &drop : drops)
+	static_assert(std::size(DropTimes) <= std::extent_v<decltype(drops)>);
+	for (size_t index = 0; index < std::size(DropTimes); ++index)
 	{
-		const float landing = float(DropInterval * ++index);
+		auto &drop = drops[index];
+		const float landing = DropTimes[index];
 		if (landing >= BattleDuration) break;
 		if (_time < landing - 10) continue;
 		if (!drop.landing)
 		{
 			// Reserve a clear landing patch still inside the zone after touchdown.
-			// The last crate lands at the open junction as the final minute starts.
+			// Keep the last crate at the final open junction even though it arrives earlier.
+			const bool last = index + 1 == std::size(DropTimes);
 			const float checkAt = std::min(landing + 25, BattleFinalMinute);
-			const auto future = BattleArea(std::max(0, int((checkAt - BattleShrinkStart) / BattleRingSeconds())));
+			const auto future = BattleArea(last ? BattleLastRing() : BattleInsetAt(checkAt));
 			const int span = int((future.right - future.left) / CELL_SIZE) - 6;
 			if (span <= 0) continue;
-			if (landing >= BattleFinalMinute)
+			if (last)
 			{
 				drop.pos = vec2d((future.left+future.right)/2, (future.top+future.bottom)/2);
 				drop.landing = landing;
@@ -405,7 +418,7 @@ void Level::UpdateAirDrops(const FRECT &area)
 		}
 		if (!InsideBattleArea(area, drop.pos)) drop.open = true;
 		if (_time < drop.landing) continue;
-		const unsigned bit = 1u << (index-1);
+		const unsigned bit = 1u << index;
 		if (!drop.open)
 		{
 			FOREACH(GetList(LIST_vehicles), GC_Vehicle, v)
@@ -461,7 +474,7 @@ void Level::AdvanceBattleRoyale()
 		if (player->IsKilled() || !player->GetVehicle()) continue;
 		auto v = player->GetVehicle();
 		const auto pos = v->GetPos();
-		if (!InsideBattleArea(area, pos))
+		if (_time >= BattleShrinkStart && !InsideBattleArea(area, pos))
 		{
 			v->TakeDamage(1000000, pos, nullptr);
 			continue;
@@ -476,14 +489,27 @@ void Level::AdvanceBattleRoyale()
 		}
 	}
 	if (_time < 3) return;
+	if (BattleFlagActive())
+	{
+		const vec2d center = BattleFlagCenter();
+		GC_Player *occupant = nullptr;
+		for (auto *p : alive)
+		{
+			if ((p->GetVehicle()->GetPos() - center).sqr() > BattleFlagRadius*BattleFlagRadius) continue;
+			if (occupant) { occupant = nullptr; break; } // Contested. Keep the current owner.
+			occupant = p;
+		}
+		if (occupant)
+			for (auto *p : alive) p->controlsBattleFlag = p == occupant;
+	}
 	if (alive.size() <= 1 || _time >= BattleDuration)
 	{
-		if (!alive.empty())
+		// Freeze survivors in place. A neutral flag at timeout is a draw.
+		auto *winner = alive.size() == 1 ? alive.front() : BattleFlagOwner();
+		for (auto *p : alive)
 		{
-			auto winner = *std::max_element(alive.begin(), alive.end(), [](GC_Player* a, GC_Player* b) {return a->GetVehicle()->GetHealth() < b->GetVehicle()->GetHealth();});
-			winner->battleResult.place = 1;
-			winner->battleResult.seconds = std::min(_time, BattleDuration);
-			for (auto p : alive) if (p != winner) p->GetVehicle()->TakeDamage(1000000, p->GetVehicle()->GetPos(), nullptr);
+			p->battleResult.place = !winner ? 0 : p == winner ? 1 : 2;
+			p->battleResult.seconds = std::min(_time, BattleDuration);
 		}
 		HitLimit();
 	}

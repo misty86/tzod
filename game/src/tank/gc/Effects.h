@@ -22,6 +22,9 @@ namespace fx
 	void SoundAttached(enumSoundTemplate sound, GC_Actor *actor); // follows the actor, plays once
 
 	// weapons
+	void AimMarker(const vec2d &pos, const vec2d &dir, bool compact = false);
+	void HeadingGlow(const vec2d &tip, const vec2d &forward);
+	void RoundTracer(const vec2d &pos, const vec2d &dir, float length, float width);
 	void CannonSmoke(const vec2d &muzzle, const vec2d &dir); // after a shot
 	void RamJet(const vec2d &pos, const vec2d &dir, const vec2d &velocity); // every frame while it pushes
 
@@ -66,6 +69,7 @@ namespace fx
 	void DiskSparks(const vec2d &hit, const vec2d &norm); // every bounce
 	void DiskBounce(const vec2d &hit, const vec2d &norm);
 	void DiskBurst(const vec2d &hit);                     // the last bounce; the shrapnel is real
+	void DrawDisk(const vec2d &pos);
 	void DiskTrail(const vec2d &pos, const vec2d &dir);
 }
 

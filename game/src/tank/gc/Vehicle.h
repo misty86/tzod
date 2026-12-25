@@ -98,6 +98,9 @@ public:
 	VehicleState _statePredicted;
 
 	float GetMaxSpeed() const;
+	float GetRamThrust() const;
+	static constexpr float RoyaleRamMultiplier = 1.15f;
+	float RoyaleDamageMultiplier() const { return 1.0f + 0.1f * battleDamage; }
 	float GetMaxBrakingLength() const;
 	int GetSelfDestructSecondsLeft() const { return (int) ceilf(_selfDestructTime); }
 

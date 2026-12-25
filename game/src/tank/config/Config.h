@@ -52,12 +52,12 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 
 	// display settings
 	VAR_INT(  r_render,           0 )  HELPSTRING("0 - opengl, 1 - d3d")
-	VAR_INT(  r_width,         1024 )
-	VAR_INT(  r_height,         768 )
-	VAR_INT(  r_freq,             0 )
+	VAR_INT(  r_width,         1920 )
+	VAR_INT(  r_height,        1080 )
+	VAR_INT(  r_freq,            60 )
 	VAR_INT(  r_bpp,             32 )
 	VAR_BOOL( r_fullscreen,    true )
-	VAR_BOOL( r_askformode,    true )
+	VAR_BOOL( r_askformode,   false )
 	VAR_INT(  r_screenshot,       1 )
 	VAR_BOOL( r_vsync,         true )  HELPSTRING("wait for the monitor refresh; takes effect after restart")
 	VAR_INT(  r_maxfps,         240 )  HELPSTRING("frame rate limit, 0 - unlimited")

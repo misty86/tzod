@@ -25,6 +25,7 @@ namespace FS
 
 class GC_Object;
 class GC_2dSprite;
+class GC_Player;
 
 
 //////////////////////
@@ -189,11 +190,18 @@ public:
 	GC_RigidBodyStatic *GetFortressObjective() const;
 	bool HasTeamRounds() const;
 	bool IsBattleRoyale() const;
+	float WeaponRangeScale() const { return IsBattleRoyale() ? 1.5f : 1.0f; }
+	float WeaponRange(float baseCells) const { return baseCells * WeaponRangeScale() * CELL_SIZE; }
 	static constexpr float BattleTruceSeconds = 30;
 	static constexpr float BattleShrinkStart = 120;
 	static constexpr float BattleDuration = 420;
-	static constexpr int DropInterval = 120;
+	static constexpr float DropTimes[] = {120, 240, 300};
 	static constexpr float BattleFinalMinute = BattleDuration - 60;
+	static constexpr int BattleFinalSide = 15;
+	static constexpr float BattleFlagRadius = 1.5f * CELL_SIZE;
+	bool BattleFlagActive() const { return _time >= BattleFinalMinute && IsBattleRoyale(); }
+	vec2d BattleFlagCenter() const;
+	GC_Player *BattleFlagOwner() const;
 	bool BattleTruce() const { return _time < BattleTruceSeconds && IsBattleRoyale(); }
 	struct BattleRegion
 	{
@@ -207,7 +215,9 @@ public:
 	static const BattleRegion battleRegions[4];
 	FRECT BattleBounds(const BattleRegion &region) const;
 	float BattleRingSeconds() const;
-	int BattleInset() const;
+	int BattleLastRing() const { return (int(_sx / CELL_SIZE) - BattleFinalSide + 1) / 2; }
+	int BattleInsetAt(float seconds) const;
+	int BattleInset() const { return BattleInsetAt(_time); }
 	FRECT BattleArea(int inset) const;
 	FRECT BattleArea() const { return BattleArea(BattleInset()); }
 	struct AirDrop
@@ -216,12 +226,12 @@ public:
 		float landing = 0;
 		bool open = false;
 		bool Active() const { return landing > 0 && !open; }
-		bool MarkedFor(unsigned checked) const
-		{
-			return landing > 0 && !(checked & (1u << (int(landing)/DropInterval - 1)));
-		}
 	};
-	AirDrop drops[4];
+	AirDrop drops[4]; // Keep the four serialized slots, including the unused one.
+	bool IsDropMarked(size_t index, unsigned checked) const
+	{
+		return drops[index].landing > 0 && !(checked & (1u << index));
+	}
 	void UpdateAirDrops(const FRECT &area);
 	struct Tread
 	{
@@ -293,7 +303,8 @@ public:
 public:
 	struct CollisionPoint
 	{
-		GC_RigidBodyStatic *obj;
+		// A piercing hit can trigger scripts that remove later obstacles.
+		SafePtr<GC_RigidBodyStatic> obj;
 		vec2d normal;
 		float enter;
 		float exit;

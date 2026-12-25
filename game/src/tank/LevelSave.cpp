@@ -62,7 +62,18 @@ static void SerializeBattleState(Level &level, SaveFile &f)
 		if (player->IsKilled()) continue;
 		f.Serialize(player->battleResult);
 		// Earlier 300-tile layouts did not store personal drop sightings.
-		if (level._sx >= 350*CELL_SIZE) f.Serialize(player->checkedDrops);
+		if (level._sx >= 350*CELL_SIZE)
+		{
+			// Keep the snapshot layout compatible with saves made before the flag.
+			constexpr unsigned flagBit = 1u << 31;
+			unsigned bits = player->checkedDrops | (player->controlsBattleFlag ? flagBit : 0u);
+			f.Serialize(bits);
+			if (f.loading())
+			{
+				player->checkedDrops = bits & ~flagBit;
+				player->controlsBattleFlag = (bits & flagBit) != 0;
+			}
+		}
 		if (auto *tank = player->GetVehicle())
 		{
 			for (int &ammo : tank->battleAmmo) f.Serialize(ammo);
@@ -106,6 +117,7 @@ DWORD Level::GetChecksum() const
 		if( p->IsKilled() ) continue;
 		int score = p->GetScore();
 		HashBytes(h, &score, sizeof(score));
+		if (p->controlsBattleFlag) HashBytes(h, &p->controlsBattleFlag, sizeof(p->controlsBattleFlag));
 		if( GC_Vehicle *v = p->GetVehicle() )
 		{
 			float state[] = { v->GetPos().x, v->GetPos().y, v->GetDirection().x, v->GetDirection().y, v->GetHealth() };

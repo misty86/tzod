@@ -18,8 +18,24 @@ return function(seed)
         if props then return actor(kind, 32*x+16, 32*y+16, props) end
         return actor(kind, 32*x+16, 32*y+16)
     end
-    local weapons = {"weap_rockets", "weap_autocannon", "weap_cannon", "weap_plazma",
-        "weap_gauss", "weap_ram", "weap_bfg", "weap_ripper", "weap_minigun", "weap_zippo"}
+    -- Deal without replacement. Keep the same single RNG draw per gun so a
+    -- balance change doesn't move the terrain or the other rewards for a seed.
+    local starters, weapons = {}, {}
+    local function stock(kind, atSpawn, elsewhere)
+        for i=1,atSpawn do starters[#starters+1]=kind end
+        for i=1,elsewhere do weapons[#weapons+1]=kind end
+    end
+    stock("weap_rockets",    4, 8)
+    stock("weap_autocannon", 3, 7)
+    stock("weap_cannon",     3, 7)
+    stock("weap_plazma",     4, 9)
+    stock("weap_gauss",      2, 4)
+    stock("weap_ram",        2, 5)
+    stock("weap_bfg",        3, 7)
+    stock("weap_ripper",     4, 9)
+    stock("weap_minigun",    4, 8)
+    stock("weap_zippo",      3, 8)
+    assert(#starters == 32 and #weapons == 48 + 12 + 12)
     local bonuses = {"pu_health", "pu_booster", "pu_shield", "pu_shock", "pu_health"}
     local function key(x,y) return y*size+x end
     local reserved = {}
@@ -83,7 +99,7 @@ return function(seed)
                 for a=x-5,x+5 do
                     for b=y-5,y+5 do reserved[key(a,b)]=true end
                 end
-                reward(x+4,y,choose(weapons))
+                reward(x+4,y,draw(starters))
             end
         end
     end
@@ -91,7 +107,7 @@ return function(seed)
     -- 140 loose items, 32 starter guns, 24 caches and 12 sealed vaults.
     -- All rolls, including hidden contents, happen at map creation on every peer.
     local loot = {}
-    for i=1,48 do loot[#loot+1]=choose(weapons) end
+    for i=1,48 do loot[#loot+1]=draw(weapons) end
     for i=1,59 do loot[#loot+1]=choose(bonuses) end
     for i=1,33 do loot[#loot+1]="pu_ammo" end
     local brick, concrete = "wall_brick", "wall_concrete"
@@ -170,7 +186,7 @@ return function(seed)
                 for y=cy-6,cy+6 do reserved[key(x,y)]=true end
             end
             local lootScript=""
-            for i,kind in ipairs({choose(bonuses),choose(weapons),choose(bonuses)}) do
+            for i,kind in ipairs({choose(bonuses),draw(weapons),choose(bonuses)}) do
                 lootScript=lootScript..string.format("single_use(actor('%s',%d,%d));",
                     kind,32*(cx+(i-2)*3)+16,32*cy+16)
             end
@@ -320,7 +336,7 @@ return function(seed)
         -- A movable crate must release the pickup where it breaks.
         local rewards={}
         for i=1,3 do
-            rewards[#rewards+1]=choose(weapons)
+            rewards[#rewards+1]=draw(weapons)
             rewards[#rewards+1]=choose(bonuses)
         end
         for _,kind in ipairs({"crate",brick}) do
