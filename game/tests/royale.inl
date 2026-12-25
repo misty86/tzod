@@ -29,7 +29,7 @@ static int CheckFlightVisuals(GC_Vehicle *tank)
 		q[2]={x+col,float(h),0,0xffffffff,u,r};
 		q[3]={x,float(h),0,0xffffffff,0,r};
 	}
-	const char *labels[]={"Прицел","Ракета","Пулемёт","Пушка","Плазма","BFG","Огнемёт","Автопушка","Рипер","Гаусс"};
+	const char *labels[]={"Прицел","Ракеты","Пулемёт","Пушка","Плазма","BFG","Огнемёт","Автопушка","Риппер","Гаусс"};
 	for (int i=0;i<10;++i)
 		g_texman->DrawBitmapText(16,(i+0.5f)*row,font,0xffffffff,labels[i],alignTextLC);
 	for (int c=0;c<4;++c)
@@ -78,8 +78,7 @@ static int CheckFlightVisuals(GC_Vehicle *tank)
 	char file[] = "flight.tga";
 	if (!g_render->TakeScreenshot(file)) return 91;
 	g_render->End();
-	// One complete glow cycle at 40 fps. Keep geometry and terrain fixed
-	// so adjacent tiles differ only where a highlight has moved.
+	// Over one full heading glow cycle only the arrow should change.
 	if (w>=1280 && h>=720)
 	{
 		g_render->Begin();
@@ -105,6 +104,22 @@ static int CheckFlightVisuals(GC_Vehicle *tank)
 		if (!g_render->TakeScreenshot(glow)) return 92;
 		g_render->End();
 	}
+	// Show the real inventory with distinguishable ammo counts and an active slot.
+	g_level->_time = 64;
+	(new GC_Weap_Minigun(p.x,p.y))->Attach(tank);
+	for (int i=0; i<GC_Vehicle::AmmoTypes; ++i) tank->battleAmmo[i]=GC_Vehicle::AmmoPack(i);
+	// The test starts a match directly, bypassing normal menu dismissal.
+	auto *desktop = g_gui->GetDesktop();
+	for (auto *child = desktop->GetFirstChild(); child; child = child->GetNextSibling())
+		if (child->Contains(g_gui->GetFocusWnd())) child->SetVisible(false);
+	desktop->SetDrawBackground(false);
+	g_render->Begin();
+	g_gui->Render();
+	g_render->SetMode(RM_INTERFACE);
+	fx::AimMarker(vec2d(w/2.f+96,h/2.f),vec2d(1,0));
+	char hud[] = "royale-inventory.tga";
+	if (!g_render->TakeScreenshot(hud)) return 93;
+	g_render->End();
 	Sleep(300);
 	TRACE("ROYALE_VISUAL_OK");
 	return 0;
@@ -509,6 +524,64 @@ static int CheckRoyaleBalance(GC_Vehicle *attacker, GC_Vehicle *target)
 	if (!drops[2].open || !(attacker->GetOwner()->checkedDrops & 4)) return 20;
 	update(360);
 	if (drops[3].landing != 0) return 21;
+
+	// Fire the actual weapons. A plain bullet (e.g. a Ripper fragment) must
+	// not receive the minigun bonus even while its owner carries a minigun.
+	const vec2d centre(175*CELL_SIZE+16,175*CELL_SIZE+16);
+	attacker->MoveTo(centre);
+	attacker->SetDirection(vec2d(1,0));
+	attacker->GetVisual()->SyncWithParent();
+	GC_Weapon *ac = new GC_Weap_AutoCannon(centre.x,centre.y);
+	ac->Attach(attacker);
+	ac->TimeStepFixed(0.15f);
+	ac->Fire();
+	ac->TimeStepFixed(0.1f);
+	if (!ac->_crosshair || ac->_crosshair->GetDirection().x != 1) return 117;
+	GC_Weapon *mg = new GC_Weap_Minigun(centre.x,centre.y);
+	mg->Attach(attacker);
+	mg->ProcessRotate(1.f/60);
+	mg->Fire();
+	mg->TimeStepFixed(1.f/60);
+	int bullets = 0, shells = 0;
+	FOREACH(g_level->GetList(LIST_projectiles), GC_Projectile, shot)
+	{
+		if (dynamic_cast<GC_ACBullet*>(shot))
+		{
+			if (fabsf(shot->GetHitDamage()-DAMAGE_ACBULLET*1.05f)>0.0001f) return 118;
+			++shells;
+		}
+		if (dynamic_cast<GC_Bullet*>(shot))
+		{
+			if (fabsf(shot->GetHitDamage()-DAMAGE_BULLET*1.15f)>0.0001f) return 119;
+			++bullets;
+		}
+	}
+	if (bullets!=1 || shells!=1) return 120;
+	auto *fragment = new GC_Bullet(centre,vec2d(1200,0),attacker,attacker->GetOwner(),false);
+	if (fragment->GetHitDamage()!=DAMAGE_BULLET) return 121;
+
+	// The two shield bonuses and a single-use medkit should survive the explosion.
+	const vec2d wreck = centre+vec2d(0,128);
+	target->MoveTo(wreck);
+	if (!target->TakeDamage(100000,wreck,attacker->GetOwner())) return 122;
+	SafePtr<GC_pu_Health> medkit;
+	int shields = 0;
+	FOREACH(g_level->GetList(LIST_pickups), GC_Pickup, item)
+	{
+		if (item->IsKilled() || !item->GetVisible() || (item->GetPos()-wreck).len()>16) continue;
+		if (auto *health = dynamic_cast<GC_pu_Health*>(item))
+		{
+			if (medkit || health->HasRespawnPoint()) return 123;
+			medkit = WrapRawPtr(health);
+		}
+		if (dynamic_cast<GC_pu_Shield*>(item)) ++shields;
+	}
+	if (!medkit || shields!=2) return 124;
+	const float beforePickup = attacker->GetHealth();
+	attacker->MoveTo(wreck);
+	static_cast<GC_Object*>(GetRawPtr(medkit))->TimeStepFixed(1.f/60);
+	if (!medkit->IsKilled() || attacker->GetHealth()!=beforePickup+100) return 125;
+	TRACE("ROYALE_LOOT_OK minigun=%.3f autocannon=%.3f medkit=100 shields=%d",DAMAGE_BULLET*1.15f,DAMAGE_ACBULLET*1.05f,shields);
 	TRACE("ROYALE_BALANCE_OK");
 	return 0;
 }
@@ -702,6 +775,13 @@ void ZodApp::Idle()
 	g_level->Clear();
 	g_level->init_newdm(g_fs->Open("maps/check.map")->QueryStream(), seed);
 	g_conf.sv_nightmode.Set(false);
+	GC_PlayerLocal *viewer = nullptr;
+	if (visual)
+	{
+		viewer = new GC_PlayerLocal();
+		viewer->SetClass("default");
+		viewer->SetNick("Player");
+	}
 	g_level->PrepareMapRoster();
 
 	struct Exposure
@@ -731,7 +811,7 @@ void ZodApp::Idle()
 	}
 	if (visual)
 	{
-		PostQuitMessage(CheckFlightVisuals(bots[0].player->GetVehicle()));
+		PostQuitMessage(CheckFlightVisuals(viewer->GetVehicle()));
 		return;
 	}
 	if (collisions)

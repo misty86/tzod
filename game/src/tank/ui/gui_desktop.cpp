@@ -408,9 +408,17 @@ void Desktop::DrawChildren(const DrawingContext *dc, float sx, float sy) const
 			}
 			FRECT inventory={8,52,232,270};
 			dc->DrawSprite(&inventory,panel,0xc0252525,0);
-			dc->DrawBitmapText(16,58,font,0xffffffff,current>=0 ? string_t(GC_Vehicle::AmmoName(current))+"  "+std::to_string(v->battleAmmo[current]) : "Unarmed");
-			for(int i=0;i<GC_Vehicle::AmmoTypes;++i)
-				dc->DrawBitmapText(16,80+i*18,font,i==current?0xff80e0ff:0xffdddddd,string_t(GC_Vehicle::AmmoName(i))+"  "+std::to_string(v->battleAmmo[i]));
+			auto drawAmmo = [&](int slot, int y, DWORD color) {
+				dc->DrawBitmapText(16,y,font,color,GC_Vehicle::AmmoName(slot));
+				dc->DrawBitmapText(224,y,font,color,std::to_string(v->battleAmmo[slot]),alignTextRT);
+			};
+			if (current >= 0) drawAmmo(current,58,0xffffffff);
+			else dc->DrawBitmapText(16,58,font,0xffffffff,"Без оружия");
+			// Display order only. Keep the ammo slots used by saves, pickups and AI.
+			static constexpr int order[] = {6,4,8,2,0,9,3,1,7,5};
+			static_assert(std::size(order) == GC_Vehicle::AmmoTypes);
+			for (int row = 0; row < GC_Vehicle::AmmoTypes; ++row)
+				drawAmmo(order[row],80+row*18,order[row]==current ? 0xff80e0ff : 0xffdddddd);
 			FRECT boosts={8,274,232,352};
 			dc->DrawSprite(&boosts,panel,0xc0252525,0);
 			char values[120];

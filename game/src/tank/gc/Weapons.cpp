@@ -246,6 +246,7 @@ void GC_Weapon::SetCrosshair()
 {
 	_crosshair = WrapRawPtr(new AimMarkerSprite());
 	_crosshair->SetTexture("indicator_crosshair1");
+	_crosshair->SetDirection(vec2d(1,0));
 	_crosshair->SetZ(Z_VEHICLE_LABEL);
 }
 
@@ -304,10 +305,7 @@ void GC_Weapon::TimeStepFixed(float dt)
 	{
 		ProcessRotate(dt);
 		if( _crosshair && _fixmeChAnimate )
-		{
 			_crosshair->MoveTo(GetPosPredicted() + GetDirection() * CH_DISTANCE_NORMAL);
-			_crosshair->SetDirection(vec2d(_time * 5));
-		}
 	}
 	else
 	{
@@ -1555,6 +1553,9 @@ void GC_Weap_Minigun::TimeStepFixed(float dt)
 				if (!SpendBattleAmmo()) break;
 				GC_Bullet *tmp = new GC_Bullet(GetPos() + a * 18.0f, a * SPEED_BULLET, GetCarrier(), GetCarrier()->GetOwner(), _advanced );
 				tmp->SetFlags(GC_FLAG_BULLET_MINIGUN, true);
+				// GC_Bullet is also used by turrets and Ripper fragments.
+				if (g_level->IsBattleRoyale())
+					tmp->SetHitDamage(tmp->GetHitDamage() * 1.15f);
 				tmp->TimeStepFixed(_timeShot);
 			}
 

@@ -158,8 +158,7 @@ static void DrawAimCursor()
 	if( aiming )
 	{
 		g_render->SetMode(RM_INTERFACE);
-		fx::AimMarker(vec2d(float(g_env.envInputs.mouse_x),float(g_env.envInputs.mouse_y)),
-			vec2d(float(timeGetTime()) * 0.005f));
+		fx::AimMarker(vec2d(float(g_env.envInputs.mouse_x),float(g_env.envInputs.mouse_y)), vec2d(1,0));
 	}
 }
 

@@ -557,7 +557,7 @@ int GC_Vehicle::AmmoIndex(GC_Weapon *weapon)
 }
 const char *GC_Vehicle::AmmoName(int index)
 {
-	const char *names[] = {"Rockets","Autocannon","Cannon","Plasma","Gauss","Ram fuel","BFG","Ripper","Minigun","Flamer"};
+	static constexpr const char *names[AmmoTypes] = {"Ракеты","Автопушка","Пушка","Плазма","Гаусс","Таран","BFG","Риппер","Пулемёт","Огнемёт"};
 	return names[index];
 }
 int GC_Vehicle::AmmoPack(int index)
@@ -965,6 +965,12 @@ void GC_Tank_Light::SetDefaults()
 void GC_Tank_Light::OnKilledByDamage(GC_Vehicle *ramAttacker)
 {
 	new GC_Boom_Big(GetPos(), nullptr, ramAttacker);
+	if (g_level->IsBattleRoyale())
+	{
+		// Leave space for the ammo at the centre and the other three bonuses.
+		auto *health = new GC_pu_Health(GetPos().x, GetPos().y - 12);
+		health->DisableRespawn();
+	}
 	GC_Vehicle::OnKilledByDamage(ramAttacker);
 }
 

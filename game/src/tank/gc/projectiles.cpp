@@ -1132,7 +1132,7 @@ IMPLEMENT_SELF_REGISTRATION(GC_ACBullet)
 GC_ACBullet::GC_ACBullet(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
   : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_ac", weapon_range::Autocannon())
 {
-	SetHitDamage(DAMAGE_ACBULLET);
+	SetHitDamage(DAMAGE_ACBULLET * (g_level->IsBattleRoyale() ? 1.05f : 1.0f));
 	SetHitImpulse(20);
 	SetTrailDensity(5.0f);
 	SetupLight();
