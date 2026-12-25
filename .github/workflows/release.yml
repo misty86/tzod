@@ -1,0 +1,60 @@
+name: release
+
+# A release (see RELEASING.md): the version's section "## 1.52.1" in CHANGELOG.md, then
+#   git tag v1.52.1 && git push origin master v1.52.1
+# Builds the game with this version, packs it and publishes a GitHub release with the section
+# of CHANGELOG.md; the games of the players see it at start and offer the update.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version and release notes
+        id: version
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::error::the tag must look like v1.52.1, not $GITHUB_REF_NAME"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          awk -v v="$v" '{ sub(/\r$/, "") } /^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no section \"## $v\""; exit 1
+          fi
+          {
+            echo
+            echo "## Установка"
+            echo
+            echo "Скачайте \`tzod-net-$v.zip\`, распакуйте в любую папку и запустите \`tank.exe\`."
+            echo "Игра версии 1.52.0 и новее сама предложит обновиться при запуске: кнопка «Обновить» в окне со списком изменений."
+          } >> notes.md
+
+      - name: Build
+        shell: cmd
+        run: game\make\build.cmd build ${{ steps.version.outputs.version }}
+
+      - name: Golden replays
+        shell: pwsh
+        run: game\tests\net-tests.ps1 -Build build -Tests golden
+
+      - name: Package
+        shell: pwsh
+        run: game\make\package.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          gh release create "$GITHUB_REF_NAME" "dist/tzod-net-$v.zip" \
+            --title "Tank: Zone of Death $v" --notes-file notes.md --verify-tag

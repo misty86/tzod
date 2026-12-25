@@ -1,0 +1,34 @@
+name: build
+
+# Every push to master and every pull request: the game must build. The player package of the
+# run is kept as an artifact for 14 days (a "dev" build: it does not offer updates).
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: cmd
+        run: game\make\build.cmd build
+
+      # The recordings in game/tests/replays must still play the same way (lockstep determinism).
+      - name: Golden replays
+        shell: pwsh
+        run: game\tests\net-tests.ps1 -Build build -Tests golden
+
+      - name: Package
+        shell: pwsh
+        run: game\make\package.ps1 -Version dev
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tzod-net-dev-${{ github.sha }}
+          path: dist/tzod-net-dev/
+          retention-days: 14
