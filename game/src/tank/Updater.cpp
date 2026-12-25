@@ -114,6 +114,7 @@ std::string Utf8ToCp1251(const std::string &str)
 	for( wchar_t &c: wide )
 		if( 0x2014 == c || 0x2013 == c ) c = L'-'; // the font has no dashes
 		else if( 0x00ab == c || 0x00bb == c || 0x201c == c || 0x201d == c ) c = L'"';
+		else if( 0x00d7 == c ) c = L'x'; // 350×350
 	int m = WideCharToMultiByte(1251, 0, wide.c_str(), n, NULL, 0, "?", NULL);
 	std::string result(m, '\0');
 	WideCharToMultiByte(1251, 0, wide.c_str(), n, &result[0], m, "?", NULL);

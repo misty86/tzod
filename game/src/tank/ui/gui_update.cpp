@@ -18,6 +18,7 @@ UpdateDlg::UpdateDlg(Window *parent, const UpdateInfo &info)
   : Dialog(parent, 512, 400)
   , _info(info)
 {
+	OnParentSize(parent->GetWidth(), parent->GetHeight());
 	Text *title = Text::Create(this, GetWidth() / 2, 16, g_lang.update_title.Get() + " " + info.version, alignTextCT);
 	title->SetFont("font_default");
 	Text::Create(this, GetWidth() / 2, 44, g_lang.update_installed.Get() + " " TZOD_VERSION, alignTextCT);
@@ -52,6 +53,11 @@ UpdateDlg::UpdateDlg(Window *parent, const UpdateInfo &info)
 
 	Button::Create(this, g_lang.update_install.Get(), 296, 364)->eventClick.bind(&UpdateDlg::OnInstall, this);
 	Button::Create(this, g_lang.update_later.Get(), 400, 364)->eventClick.bind(&UpdateDlg::OnLater, this);
+}
+
+void UpdateDlg::OnParentSize(float width, float height)
+{
+	Move((width - GetWidth()) * 0.5f, (height - GetHeight()) * 0.5f);
 }
 
 void UpdateDlg::OnInstall()

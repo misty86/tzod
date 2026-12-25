@@ -509,7 +509,7 @@ void MainMenuDlg::OnTimeStep(float dt)
 		_waitUpdate = false;
 		s_updateOffered = true;
 		const UpdateInfo *update = Updater::GetUpdate();
-		if( update && GetVisible() && g_level->IsEmpty() ) // not over a --host or --join game
+		if( update && GetVisible() ) // not over a --host or --join game: they hide the menu
 		{
 			SetVisible(false);
 			(new UpdateDlg(GetParent(), *update))->eventClose = std::bind(&MainMenuDlg::OnCloseChild, this, _1);

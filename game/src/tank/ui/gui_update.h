@@ -18,6 +18,7 @@ class UpdateDlg : public Dialog
 
 public:
 	UpdateDlg(Window *parent, const UpdateInfo &info);
+	virtual void OnParentSize(float width, float height);
 
 protected:
 	void OnInstall();
