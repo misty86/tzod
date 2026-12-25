@@ -1,12 +1,9 @@
 name: release
 
-# A release (see RELEASING.md): the version's section "## 1.52.1" in CHANGELOG.md, then
-#   git tag v1.52.1 && git push origin master v1.52.1
-# Builds the game with this version, packs it and publishes a GitHub release with the section
-# of CHANGELOG.md; the games of the players see it at start and offer the update.
+# Test tag only. Keep the stable release and in-game update channel unchanged.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v1.52.2-rc.1"]
 
 permissions:
   contents: write
@@ -22,8 +19,8 @@ jobs:
         shell: bash
         run: |
           v="${GITHUB_REF_NAME#v}"
-          if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
-            echo "::error::the tag must look like v1.52.1, not $GITHUB_REF_NAME"; exit 1
+          if [[ "$v" != "1.52.2-rc.1" ]]; then
+            echo "::error::unexpected test tag $GITHUB_REF_NAME"; exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           awk -v v="$v" '{ sub(/\r$/, "") } /^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md > notes.md
@@ -35,7 +32,7 @@ jobs:
             echo "## Установка"
             echo
             echo "Скачайте \`tzod-net-$v.zip\`, распакуйте в любую папку и запустите \`tank.exe\`."
-            echo "Игра версии 1.52.0 и новее сама предложит обновиться при запуске: кнопка «Обновить» в окне со списком изменений."
+            echo "Установите тестовую сборку в отдельную папку. Для сетевой игры всем участникам нужна эта же версия."
           } >> notes.md
 
       - name: Build
@@ -53,4 +50,4 @@ jobs:
         run: |
           v="${{ steps.version.outputs.version }}"
           gh release create "$GITHUB_REF_NAME" "dist/tzod-net-$v.zip" \
-            --title "Tank: Zone of Death $v" --notes-file notes.md --verify-tag
+            --title "Tank: Zone of Death $v (тестовая сборка)" --notes-file notes.md --verify-tag --prerelease --latest=false
