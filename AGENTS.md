@@ -43,7 +43,8 @@ powershell -ExecutionPolicy Bypass -File game\tests\net-tests.ps1 -Build build-n
 powershell -ExecutionPolicy Bypass -File game\tests\net-tests.ps1 -Build build -Tests record-golden
 git rm game/tests/replays/<старые>.tzrec
 ```
-GitHub Actions проверяет эталоны release-сборки на каждом push и перед релизом.
+GitHub Actions тесты не запускает (на его машинах игре негде открыть окно с OpenGL и звуком):
+прогоняйте их у себя перед push.
 
 ## Правила, которые легко нарушить
 
