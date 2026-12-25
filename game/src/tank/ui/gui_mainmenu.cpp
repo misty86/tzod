@@ -54,6 +54,8 @@ MainMenuDlg::MainMenuDlg(Window *parent)
 	SetTexture("gui_splash", true);
 	OnParentSize(parent->GetWidth(), parent->GetHeight());
 
+	Text::Create(this, GetWidth() - 6, GetHeight() - 4, TZOD_VERSION, alignTextRB)->SetFontColor(0xaaffffff); // which release this is
+
 	Button::Create(this, g_lang.single_player_btn.Get(), 0, GetHeight())->eventClick.bind(&MainMenuDlg::OnSinglePlayer, this);
 	Button::Create(this, g_lang.network_btn.Get(), 100, GetHeight())->eventClick.bind(&MainMenuDlg::OnMultiPlayer, this);
 	Button::Create(this, g_lang.editor_btn.Get(), 200, GetHeight())->eventClick.bind(&MainMenuDlg::OnEditor, this);
