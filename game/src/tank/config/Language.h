@@ -205,6 +205,16 @@ REFLECTION_BEGIN(LangCache)
 	VAR_STR( balance_defaults, "Defaults" )
 	VAR_STR( balance_close, "Close" )
 	VAR_STR( balance_host_only, "The host sets the balance of this game" )
+
+	//
+	// Updates (Updater.cpp)
+	//
+
+	VAR_STR( update_title, "A new version is available" )
+	VAR_STR( update_installed, "Installed version:" )
+	VAR_STR( update_install, "Update" )
+	VAR_STR( update_later, "Later" )
+	VAR_STR( update_failed, "Could not start the update, the release page is open in the browser" )
 	VAR_STR( net_msg_game_in_progress, "The game has already started" )
 	VAR_STR( net_msg_player_left, "%s has left the game" )
 	VAR_STR( net_msg_player_timeout, "%s is not responding and has been disconnected" )

@@ -163,7 +163,11 @@ enum enumZOrder
 //-----------------------------------------------------------------------------
 // Совместимость
 
-#define TXT_VERSION      "Tank: Zone of Death (1.51.3 UDP)"
+#ifndef TZOD_VERSION
+#define TZOD_VERSION     "dev" // a release build gets its version from the tag (CMake -DTZOD_VERSION=1.52.0)
+#endif
+#define TZOD_REPO        "misty86/tzod" // the GitHub repository of the releases (Updater.cpp)
+#define TXT_VERSION      "Tank: Zone of Death " TZOD_VERSION
 #define TXT_WNDCLASS     "TankMainWindow"
 
 // версия  файла  Save  для  первичной  проверки на корректность.

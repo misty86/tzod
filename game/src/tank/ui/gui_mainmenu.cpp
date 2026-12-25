@@ -9,6 +9,7 @@
 #include "gui_editor.h"
 #include "gui_getfilename.h"
 #include "gui_campaign.h"
+#include "gui_update.h"
 #include "gui.h"
 
 #include "GuiManager.h"
@@ -28,6 +29,7 @@
 #include "network/LobbyClient.h"
 
 #include "Level.h"
+#include "Updater.h"
 #include "Macros.h"
 #include "script.h"
 #include "functions.h"
@@ -36,6 +38,8 @@
 namespace UI
 {
 ///////////////////////////////////////////////////////////////////////////////
+
+static bool s_updateOffered = false;
 
 MainMenuDlg::MainMenuDlg(Window *parent)
   : Dialog(parent, 1, 1)
@@ -68,6 +72,14 @@ MainMenuDlg::MainMenuDlg(Window *parent)
 	_panel->SetDrawBorder(false);
 	_panel->Move(0, -_panelFrame->GetHeight());
 	_panelTitle = NULL;
+
+	// the main menu asks GitHub for a newer release once per run (Updater.h)
+	if( !s_updateOffered && g_conf.cl_check_updates.Get() )
+	{
+		Updater::StartCheck();
+		_waitUpdate = true;
+		SetTimeStep(true);
+	}
 
 	if( !g_level->IsEmpty() && GT_EDITOR == g_level->_gameType )
 	{
@@ -492,6 +504,18 @@ void MainMenuDlg::CreatePanel()
 
 void MainMenuDlg::OnTimeStep(float dt)
 {
+	if( _waitUpdate && !Updater::IsChecking() )
+	{
+		_waitUpdate = false;
+		s_updateOffered = true;
+		const UpdateInfo *update = Updater::GetUpdate();
+		if( update && GetVisible() && g_level->IsEmpty() ) // not over a --host or --join game
+		{
+			SetVisible(false);
+			(new UpdateDlg(GetParent(), *update))->eventClose = std::bind(&MainMenuDlg::OnCloseChild, this, _1);
+		}
+	}
+
 	// The server may go away while the multiplayer panel is open.
 	if( _disconnect && (!g_client || !g_client->IsInOnlineGame()) )
 	{
@@ -502,7 +526,7 @@ void MainMenuDlg::OnTimeStep(float dt)
 	switch( _pstate )
 	{
 	case PS_NONE:
-		if( !_disconnect ) SetTimeStep(false);
+		if( !_disconnect && !_waitUpdate) SetTimeStep(false);
 		break;
 	case PS_APPEARING:
 		_panel->Move(0, _panel->GetY() + dt * 1000);
@@ -510,7 +534,7 @@ void MainMenuDlg::OnTimeStep(float dt)
 		{
 			_panel->Move(0, 0);
 			_pstate = PS_NONE;
-			SetTimeStep(_disconnect != nullptr);
+			SetTimeStep(_disconnect != nullptr || _waitUpdate);
 		}
 		break;
 	case PS_DISAPPEARING:
@@ -533,7 +557,7 @@ void MainMenuDlg::OnTimeStep(float dt)
 			else
 			{
 				_pstate = PS_NONE;
-				SetTimeStep(false);
+				SetTimeStep(_waitUpdate);
 			}
 		}
 		break;

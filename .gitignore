@@ -4,8 +4,9 @@
 /game/config.cfg
 /game/log.txt
 /game/screenshots/
-# release sounds are ogg-encoded copies of the wav sources
-/game/data/sounds/**/*.ogg
+# the player packages: GitHub releases (.github/workflows/release.yml, RELEASING.md)
+/dist/
+/*.zip
 /game/network_dump_*.txt
 /game/*.log
 /game/*.cfg

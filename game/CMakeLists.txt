@@ -62,6 +62,12 @@ option(TZOD_ROYALE_TEST "Run seeded offline Battle Royale matches instead of the
 if(TZOD_ROYALE_TEST)
 	set_property(SOURCE src/tank/Main.cpp APPEND PROPERTY COMPILE_DEFINITIONS TZOD_ROYALE_TEST)
 endif()
+# the release workflow builds with -DTZOD_VERSION=<the tag without v>; the game shows it in the
+# window title and compares it with the GitHub releases (Updater.cpp); empty = "dev", no updates
+set(TZOD_VERSION "" CACHE STRING "Version of a release build")
+if(TZOD_VERSION)
+	target_compile_definitions(tank PRIVATE TZOD_VERSION="${TZOD_VERSION}")
+endif()
 option(TZOD_NETWORK_DEBUG "Per-frame world checksums; the server aborts on the first desync" OFF)
 if(TZOD_NETWORK_DEBUG)
 	target_compile_definitions(tank PRIVATE NETWORK_DEBUG)
@@ -69,7 +75,7 @@ endif()
 target_precompile_headers(tank PRIVATE src/tank/stdafx.h)
 set_source_files_properties(src/tank/Md5.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_link_libraries(tank PRIVATE lua zlib oggvorbis enet
-	winmm dxguid dsound dinput8 comctl32 ws2_32 opengl32 shell32 user32 gdi32 advapi32 ole32)
+	winmm dxguid dsound dinput8 comctl32 ws2_32 winhttp opengl32 shell32 user32 gdi32 advapi32 ole32)
 # Saved games store notification handlers as raw code addresses (GC_Object::Serialize):
 # with address space randomization a save could not be loaded after a reboot.
 target_link_options(tank PRIVATE /DYNAMICBASE:NO)

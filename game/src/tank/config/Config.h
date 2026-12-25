@@ -87,6 +87,7 @@ REFLECTION_BEGIN(ConfCache) //  var_name  def_value
 	VAR_STR(    cl_server,  "localhost" )
 	VAR_FLOAT(  cl_latency,           0 )
 	VAR_BOOL(   cl_autolatency,    true )  HELPSTRING("adjust cl_latency to the connection automatically")
+	VAR_BOOL(   cl_check_updates,  true )  HELPSTRING("look for a newer release on GitHub at start and offer to install it")
 	VAR_FLOAT(  cl_boost,             1 )
 	VAR_FLOAT(  cl_dtwindow,          2 )
 	VAR_REFLECTION( cl_playerinfo, ConfPlayerLocal )

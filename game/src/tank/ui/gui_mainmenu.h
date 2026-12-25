@@ -64,6 +64,7 @@ protected:
 	Window    *_panelFrame;
 	Text      *_panelTitle;
 	Button    *_disconnect = nullptr;
+	bool       _waitUpdate = false; // for the answer of Updater::StartCheck
 	PanelType  _ptype;
 	PanelState _pstate;
 
