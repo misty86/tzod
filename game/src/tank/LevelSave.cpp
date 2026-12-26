@@ -337,6 +337,7 @@ void Level::Unserialize(const SafePtr<FS::Stream> &stream, bool snapshot, unsign
 
 		// apply the theme
 		_infoTheme = sh.theme;
+		BuildSnowMap();
 		_ThemeManager::Inst().ApplyTheme(_ThemeManager::Inst().FindTheme(sh.theme));
 
 		// update skins

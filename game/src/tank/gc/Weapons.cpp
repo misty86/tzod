@@ -17,11 +17,24 @@
 #include "Macros.h"
 #include "Level.h"
 #include "functions.h"
+#include "config/Config.h"
 
 #include "fs/SaveFile.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
+
+// The requested gap runs from the last projectile to the next one. Charge
+// and first-shot timers run separately, each consuming whole simulation ticks.
+static float RoyaleReload(float interval, float windup = 0)
+{
+	const float fps = std::max(1.f, g_conf.sv_fps.GetFloat());
+	const float ticks = roundf(interval * fps) - ceilf(windup * fps);
+	// Avoid an extra tick when accumulating dt falls just short of the boundary.
+	return std::max(0.f, ticks / fps - 0.00001f);
+}
+
+static constexpr float BfgChargeTime = 0.7f;
 
 PropertySet* GC_Weapon::NewPropertySet()
 {
@@ -246,7 +259,6 @@ void GC_Weapon::SetCrosshair()
 {
 	_crosshair = WrapRawPtr(new AimMarkerSprite());
 	_crosshair->SetTexture("indicator_crosshair1");
-	_crosshair->SetDirection(vec2d(1,0));
 	_crosshair->SetZ(Z_VEHICLE_LABEL);
 }
 
@@ -305,7 +317,10 @@ void GC_Weapon::TimeStepFixed(float dt)
 	{
 		ProcessRotate(dt);
 		if( _crosshair && _fixmeChAnimate )
+		{
 			_crosshair->MoveTo(GetPosPredicted() + GetDirection() * CH_DISTANCE_NORMAL);
+			_crosshair->SetDirection(vec2d(_time * 5));
+		}
 	}
 	else
 	{
@@ -347,14 +362,14 @@ void GC_Weap_RocketLauncher::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = bal::rockets_reload;
+	_time_shot  = 0.13f;
+	_timeReload = g_level->IsBattleRoyale() ? RoyaleReload(bal::royale_rockets_interval, _time_shot) : bal::rockets_reload;
 	_time       = _timeReload;
 
 	_reloaded         = true;
 	_firing           = false;
 	_nshots           = 0;
 	_nshots_total     = 6;
-	_time_shot        = 0.13f;
 
 //return;
 //	veh->SetMaxHP(85);
@@ -520,13 +535,13 @@ void GC_Weap_AutoCannon::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = bal::autocannon_reload;
+	_time_shot  = 0.135f;
+	_timeReload = g_level->IsBattleRoyale() ? RoyaleReload(bal::royale_autocannon_interval, _time_shot) : bal::autocannon_reload;
 	_time       = _timeReload;
 
 	_firing = false;
 	_nshots = 0;
 	_nshots_total = 30;
-	_time_shot = 0.135f;
 
 	MakeAmmoIndicator();
 
@@ -909,7 +924,7 @@ void GC_Weap_Gauss::Attach(GC_Actor *actor)
 {
 	GC_Weapon::Attach(actor);
 
-	_timeReload = bal::gauss_reload * (g_level->IsBattleRoyale() ? 1.10f : 1.0f);
+	_timeReload = g_level->IsBattleRoyale() ? RoyaleReload(bal::royale_gauss_interval) : bal::gauss_reload;
 
 //return;
 //	veh->SetMaxHP(70);
@@ -1201,7 +1216,7 @@ void GC_Weap_BFG::Attach(GC_Actor *actor)
 	GC_Weapon::Attach(actor);
 
 	_time_ready  = 0;
-	_timeReload = bal::bfg_reload;
+	_timeReload = g_level->IsBattleRoyale() ? RoyaleReload(bal::royale_bfg_interval, BfgChargeTime) : bal::bfg_reload;
 
 //return;
 //	veh->SetMaxHP(110);
@@ -1243,7 +1258,7 @@ void GC_Weap_BFG::Fire()
 			_time_ready = FLT_EPSILON;
 		}
 
-		if( _time_ready >= 0.7f || _advanced )
+		if( _time_ready >= BfgChargeTime || _advanced )
 		{
 			const vec2d &a = GetDirectionReal();
 			if (!SpendBattleAmmo()) return;

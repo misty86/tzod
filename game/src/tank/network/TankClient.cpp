@@ -26,6 +26,7 @@
 #include "Macros.h"
 #include "functions.h"
 #include "Level.h"
+#include "script.h"
 
 #include "TankServer.h"
 
@@ -166,6 +167,7 @@ void TankClient::RegisterHandlers()
 	_peer->RegisterHandler(CL_POST_SNAPSHOT_REQUEST, VariantTypeId<int>(), CreateDelegate(&TankClient::ClSnapshotRequest, this));
 	_peer->RegisterHandler(CL_POST_SNAPSHOT_CHUNK, VariantTypeId<SnapshotChunk>(), CreateDelegate(&TankClient::ClSnapshotChunk, this));
 	_peer->RegisterHandler(CL_POST_RESYNC, VariantTypeId<int>(), CreateDelegate(&TankClient::ClResync, this));
+	_peer->RegisterHandler(CL_POST_RESTART, VariantTypeId<MapRestart>(), CreateDelegate(&TankClient::ClRestart, this));
 	_peer->RegisterHandler(CL_POST_BALANCE, VariantTypeId<BalanceList>(), CreateDelegate(&TankClient::ClBalance, this));
 }
 
@@ -468,6 +470,7 @@ void TankClient::ClGameInfo(Peer *from, int task, const Variant &arg)
 			MD5Init(&md5);
 			MD5Update(&md5, m->GetData(), m->GetSize());
 			MD5Final(&md5);
+			_mapData.assign(m->GetData(), m->GetData() + m->GetSize());
 		}
 
 		if( 0 != memcmp(gi.mapVer, md5.digest, 16) )
@@ -547,10 +550,14 @@ void TankClient::ClSetPlayerInfo(Peer *from, int task, const Variant &arg)
 		return;
 	}
 
-	const PlayerDescEx &pde = arg.Value<PlayerDescEx>();
+	SetPlayerInfo(arg.Value<PlayerDescEx>());
+	if( eventPlayersUpdate )
+		INVOKE(eventPlayersUpdate) ();
+}
 
+GC_Player *TankClient::SetPlayerInfo(const PlayerDescEx &pde)
+{
 	GC_Player *player = NULL;
-
 
 	//
 	// find existing player or create new one
@@ -592,11 +599,7 @@ void TankClient::ClSetPlayerInfo(Peer *from, int task, const Variant &arg)
 	player->SetSkin(pde.pd.skin);
 	player->SetTeam(pde.pd.team);
 	player->UpdateSkin();
-
-	if( eventPlayersUpdate )
-	{
-		INVOKE(eventPlayersUpdate) ();
-	}
+	return player;
 }
 
 void TankClient::ClTextMessage(Peer *from, int task, const Variant &arg)
@@ -660,7 +663,13 @@ void TankClient::ClAddBot(Peer *from, int task, const Variant &arg)
 		ProtocolError("bot added after the start");
 		return;
 	}
-	const BotDesc &bd = arg.Value<BotDesc>();
+	AddBot(arg.Value<BotDesc>());
+	if( eventPlayersUpdate )
+		INVOKE(eventPlayersUpdate) ();
+}
+
+void TankClient::AddBot(const BotDesc &bd)
+{
 	GC_PlayerAI *ai = new GC_PlayerAI();
 
 	ai->SetClass(bd.pd.cls);
@@ -670,11 +679,6 @@ void TankClient::ClAddBot(Peer *from, int task, const Variant &arg)
 	ai->SetLevel(std::max(0U, std::min(AI_MAX_LEVEL, bd.level)));
 	ai->UpdateSkin();
 	TRACE("cl: bot '%s' added (team %d, class '%s', skin '%s', level %u)", bd.pd.nick.c_str(), bd.pd.team, bd.pd.cls.c_str(), bd.pd.skin.c_str(), bd.level);
-
-	if( eventPlayersUpdate )
-	{
-		INVOKE(eventPlayersUpdate) ();
-	}
 }
 
 void TankClient::ClControl(Peer *from, int task, const Variant &arg)
@@ -714,7 +718,9 @@ bool TankClient::Defer(void (TankClient::*handler)(Peer *, int, const Variant &)
 
 void TankClient::RunEvents()
 {
-	while( !_events.empty() && _events.front().frame <= _frameNext )
+	// No more simulation frames are consumed on the results screen. A host
+	// snapshot requested by a returning peer must still be allowed to run.
+	while( !_events.empty() && (_events.front().frame <= _frameNext || g_level->_limitHit) )
 	{
 		PendingEvent e = _events.front();
 		_events.pop_front();
@@ -833,7 +839,7 @@ void TankClient::ClBalance(Peer *from, int task, const Variant &arg)
 	}
 
 	// the host keeps what he tuned (the first message is only the initial copy of his own values)
-	if( g_server && _balanceReceived )
+	if( g_server && _balanceReceived && !_restart )
 		SaveBalance(FILE_BALANCE);
 	_balanceReceived = true;
 }
@@ -844,6 +850,47 @@ void TankClient::ClResync(Peer *from, int task, const Variant &arg)
 	_resyncEpoch = arg.Value<int>();
 	_loadPending = true;
 	_peer->Pause();
+}
+
+void TankClient::ClRestart(Peer *from, int task, const Variant &arg)
+{
+	const auto &restart = arg.Value<MapRestart>();
+	if( !_gameStarted || _loadPending || restart.epoch <= _epoch ||
+	    restart.slots.size() > MAX_PLAYERS || _mapData.empty() )
+	{
+		ProtocolError("unexpected map restart");
+		return;
+	}
+	// Like snapshots, restart only in Update, outside simulation callbacks.
+	_restart = std::make_unique<MapRestart>(restart);
+	_resyncEpoch = restart.epoch;
+	_loadPending = true;
+	_peer->Pause();
+}
+
+void TankClient::RestartMap(const MapRestart &restart)
+{
+	const int latency = g_level->_scheduler.GetNetLatency();
+	script_clear_commands(g_env.L);
+	lua_newtable(g_env.L);
+	lua_setglobal(g_env.L, "user");
+	g_level->Clear();
+	g_level->_scheduler.RestoreNetLatency(latency);
+	// Weapons read the current host balance during map creation.
+	ClBalance(nullptr, -1, Variant(restart.balance));
+	g_level->init_newdm(SafePtr<FS::Stream>(new FS::MemoryStream(_mapData)), restart.seed);
+	for( const auto &slot : restart.slots )
+	{
+		if( slot.botLevel >= 0 )
+			AddBot({slot.player.pd, (unsigned)slot.botLevel});
+		else
+		{
+			GC_Player *player = SetPlayerInfo(slot.player);
+			if( slot.absent ) player->SetAbsent(true);
+		}
+	}
+	g_level->PrepareMapRoster();
+	TRACE("cl: map restarted, epoch %d, player %u, time %.2f", restart.epoch, GetId(), g_level->_time);
 }
 
 void TankClient::Update()
@@ -887,16 +934,24 @@ void TankClient::Update()
 	if( _loadPending && _peer && !(_replay && GetFramesQueued() > 0 && !g_level->_limitHit) )
 	{
 		_loadPending = false;
-		TRACE("cl: loading snapshot %d (%u bytes)", _resyncEpoch, (unsigned) _snapshot.size());
 		try
 		{
-			g_level->LoadSnapshot(_snapshot, GetId());
+			if( _restart )
+			{
+				RestartMap(*_restart);
+				_restart.reset();
+			}
+			else
+			{
+				TRACE("cl: loading snapshot %d (%u bytes)", _resyncEpoch, (unsigned) _snapshot.size());
+				g_level->LoadSnapshot(_snapshot, GetId());
+			}
 		}
 		catch( const std::exception &e )
 		{
-			TRACE("cl: could not load the snapshot - %s", e.what());
+			TRACE("cl: could not load the level - %s", e.what());
 			_snapshot.clear();
-			ProtocolError("bad snapshot");
+			ProtocolError(_restart ? "bad map restart" : "bad snapshot");
 			return;
 		}
 		_snapshot.clear();
@@ -911,6 +966,7 @@ void TankClient::Update()
 		_frame = 0;
 		_recentCtrl.clear();
 		_delayedCtrl.clear();
+		_waitStart = 0;
 
 		bool first = !_gameStarted;
 		_gameStarted = true;

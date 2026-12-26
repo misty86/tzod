@@ -88,4 +88,21 @@ struct PlayerReady
 
 VARIANT_DECLARE_TYPE(PlayerReady);
 
+// Keep the original creation order, including manually added bots. A tank
+// eliminated in Battle Royale is still a connected player in the next match.
+struct RestartSlot
+{
+	PlayerDescEx player;
+	int botLevel; // -1 for a human
+	bool absent;
+};
+struct MapRestart
+{
+	int epoch;
+	unsigned long seed;
+	BalanceList balance;
+	std::vector<RestartSlot> slots;
+};
+VARIANT_DECLARE_TYPE(MapRestart);
+
 // end of file

@@ -426,11 +426,17 @@ float GC_Vehicle::GetRamThrust() const
 static void ApplyRoyaleClass(const GC_Vehicle &tank, VehicleClass &vc)
 {
 	if (!g_level->IsBattleRoyale()) return;
+	// Scale the complete angular response: a higher cap alone has no effect
+	// when drag limits rotation (especially on the heavy chassis).
+	constexpr float turn = 1.15f;
+	vc.maxRotSpeed *= turn;
+	vc.rotatePower *= turn;
+	vc._Nw *= turn;
 	if (UsesRoyaleSpeeds(tank))
 	{
 		// Cells per second, in AmmoIndex order. Preserve weapon mass and collision response.
 		static constexpr float speeds[] = {
-			6.2f, 9.0f, 6.1f, 8.0f, 7.0f, ramCruise, 6.0f, 8.5f, 12.88f, 10.2f
+			6.2f, 9.0f, 6.1f, 8.0f, 7.0f, ramCruise, 5.5f, 8.5f, 12.88f, 10.2f
 		};
 		static_assert(sizeof(speeds)/sizeof(speeds[0]) == GC_Vehicle::AmmoTypes);
 		const int index = GC_Vehicle::AmmoIndex(tank.GetWeapon());
@@ -723,7 +729,6 @@ bool GC_Vehicle::TakeDamage(float damage, const vec2d &hit, GC_Player *from, GC_
 	assert(!IsKilled());
 
 	const auto *owner = GetOwner();
-	if (g_level->BattleTruce() && damage > 0) return false;
 	if( damage > 0 && owner && from && from != owner &&
 		owner->GetTeam() != 0 && from->GetTeam() == owner->GetTeam() )
 		return false;
@@ -863,7 +868,7 @@ void GC_Vehicle::TimeStepFixed(float dt)
 	}
 
 	// fire...
-	if( _weapon && _stateReal._bState_Fire && !g_level->BattleTruce() )
+	if( _weapon && _stateReal._bState_Fire )
 	{
 		_weapon->Fire();
 		if( IsKilled() ) return;

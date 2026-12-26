@@ -16,7 +16,8 @@ return {
     {file="themes/bridges/water.tga", content={water={xframes=8, yframes=8}}},
     {file="themes/eart/bg.tga", content={royale_soil={}}},
     {file="themes/grass/bg.tga", content={grass_ground={}}},
-    {file="themes/winter/bg.tga", content={winter_ground={}}},
+    {file="themes/winter/flat.tga", content={winter_ground={}}},
+    {file="themes/winter/drifts.tga", content={winter_drifts={}}},
     {file="themes/metal/bg.tga", content={metal_ground={}}},
     walls("grass",80), walls("winter",64), walls("metal",64),
     {file="themes/winter/wood.tga", content={

@@ -1088,13 +1088,12 @@ void GC_PlayerAI::SelectBattleAction(const AIWEAPSETTINGS *ws)
 	const int current = GC_Vehicle::AmmoIndex(weapon);
 	const bool loaded = current >= 0 && tank->battleAmmo[current] > 0;
 	const bool low = !loaded || tank->battleAmmo[current] * 4 <= GC_Vehicle::AmmoPack(current);
-	const bool canFight = loaded && !g_level->BattleTruce();
 	const bool ram = dynamic_cast<GC_Weap_Ram*>(weapon) != nullptr;
 	const bool closeRange = ram || dynamic_cast<GC_Weap_Minigun*>(weapon) || dynamic_cast<GC_Weap_Zippo*>(weapon);
 
 	// A short-range weapon can track a visible target before entering firing range.
 	GC_Vehicle *enemy = nullptr;
-	if (canFight)
+	if (loaded)
 	{
 		const float range = closeRange ? std::max(ws->fAttackRadius_max, 13.0f * CELL_SIZE) : ws->fAttackRadius_max;
 		// Finite weapons can now reach past 30 cells. IsTargetVisible still

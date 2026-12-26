@@ -78,7 +78,7 @@ static int CheckFlightVisuals(GC_Vehicle *tank)
 	char file[] = "flight.tga";
 	if (!g_render->TakeScreenshot(file)) return 91;
 	g_render->End();
-	// Over one full heading glow cycle only the arrow should change.
+	// One full glow cycle with the rotating cursor and heading arrow.
 	if (w>=1280 && h>=720)
 	{
 		g_render->Begin();
@@ -95,7 +95,7 @@ static int CheckFlightVisuals(GC_Vehicle *tank)
 			q[3]={x,y+48,0,0xffffffff,0,v};
 			g_level->_time = i/40.f;
 			fx::HeadingGlow(vec2d(x+32,y+24),vec2d(1,0));
-			fx::AimMarker(vec2d(x+80,y+24),vec2d(1,0));
+			fx::AimMarker(vec2d(x+80,y+24),vec2d(g_level->_time*5));
 			fx::AimMarker(vec2d(x+130,y+16),vec2d(-0.2f),true);
 			fx::AimMarker(vec2d(x+130,y+32),vec2d(0.2f),true);
 		}
@@ -108,6 +108,8 @@ static int CheckFlightVisuals(GC_Vehicle *tank)
 	g_level->_time = 64;
 	(new GC_Weap_Minigun(p.x,p.y))->Attach(tank);
 	for (int i=0; i<GC_Vehicle::AmmoTypes; ++i) tank->battleAmmo[i]=GC_Vehicle::AmmoPack(i);
+	(new GC_Weap_Minigun(p.x,p.y))->Attach(tank);
+	if (tank->battleAmmo[8] != 2*GC_Vehicle::AmmoPack(8)) return 151;
 	// The test starts a match directly, bypassing normal menu dismissal.
 	auto *desktop = g_gui->GetDesktop();
 	for (auto *child = desktop->GetFirstChild(); child; child = child->GetNextSibling())
@@ -120,6 +122,52 @@ static int CheckFlightVisuals(GC_Vehicle *tank)
 	char hud[] = "royale-inventory.tga";
 	if (!g_render->TakeScreenshot(hud)) return 93;
 	g_render->End();
+	for (int left : {10, 0})
+	{
+		g_level->_time = Level::DropTimes[0]-left;
+		g_level->UpdateAirDrops(g_level->BattleArea());
+		g_render->Begin();
+		g_gui->Render();
+		g_render->SetMode(RM_INTERFACE); // flush the final text batch before readback
+		char fileName[48];
+		sprintf_s(fileName,"royale-drop-%d.tga",left);
+		if (!g_render->TakeScreenshot(fileName)) return 94;
+		g_render->End();
+	}
+	GC_Camera *cam = nullptr;
+	FOREACH(g_level->GetList(LIST_cameras), GC_Camera, c)
+		if (!c->IsKilled() && GetRawPtr(c->GetPlayer()) == owner) { cam=c; break; }
+	if (!cam) return 152;
+	const auto winter = g_level->BattleBounds(Level::battleRegions[2]);
+	const vec2d snow(winter.left+70*CELL_SIZE, winter.top+70*CELL_SIZE);
+	tank->MoveTo(snow);
+	tank->GetVisual()->SyncWithParent();
+	for (int i=0; i<160; ++i) cam->TimeStepFloat(1.f/60);
+	g_render->Begin();
+	g_gui->Render();
+	g_render->SetMode(RM_INTERFACE);
+	char ground[] = "winter.tga";
+	if (!g_render->TakeScreenshot(ground)) return 153;
+	g_render->End();
+	tank->TakeDamage(100000,snow,nullptr);
+	cam->TimeStepFloat(1.f/60);
+	auto *watched = cam->GetSpectatedPlayer();
+	if (!watched || watched == owner) return 154;
+	auto *target = watched->GetVehicle();
+	(new GC_Weap_BFG(target->GetPos().x,target->GetPos().y))->Attach(target);
+	target->SetHealth(137,200);
+	target->battleArmor = 2;
+	target->battleSpeed = 1;
+	watched->battleResult.kills = 3;
+	watched->battleResult.damage = 452;
+	g_render->Begin();
+	g_gui->Render();
+	g_render->SetMode(RM_INTERFACE);
+	char watch[] = "spectator.tga";
+	if (!g_render->TakeScreenshot(watch)) return 155;
+	g_render->End();
+	if (!cam->CycleSpectatedPlayer() || !cam->GetSpectatedPlayer() ||
+		cam->GetSpectatedPlayer() == watched) return 156;
 	Sleep(300);
 	TRACE("ROYALE_VISUAL_OK");
 	return 0;
@@ -202,7 +250,7 @@ static int CheckRoyaleRange(GC_Vehicle *tank, GC_Vehicle *target)
 	if (!check(new GC_Weap_AutoCannon(p.x,p.y),new GC_ACBullet(m,v,tank,owner,false),20)) return 71;
 	if (!check(new GC_Weap_Cannon(p.x,p.y),new GC_TankBullet(m,v,tank,owner,false),45)) return 72;
 	if (!check(new GC_Weap_Plazma(p.x,p.y),new GC_PlazmaClod(m,v,tank,owner,false),24)) return 73;
-	if (!check(new GC_Weap_BFG(p.x,p.y),new GC_BfgCore(m,v,tank,owner,false),40)) return 74;
+	if (!check(new GC_Weap_BFG(p.x,p.y),new GC_BfgCore(m,v,tank,owner,false),35)) return 74;
 	if (!check(new GC_Weap_Ripper(p.x,p.y),new GC_Disk(m,v,tank,owner,false),44)) return 75;
 	if (!check(new GC_Weap_Minigun(p.x,p.y),new GC_Bullet(m,v,tank,owner,false),16)) return 76;
 	auto *flamer = new GC_Weap_Zippo(p.x,p.y);
@@ -324,6 +372,43 @@ static int CheckRoyaleSpeed(GC_Vehicle *tank, GC_Vehicle *heavy)
 	for (auto *v : {tank,heavy})
 	{
 		const vec2d p(175*CELL_SIZE+16,175*CELL_SIZE+16);
+		// Compare actual rotation to the unmodified class in both directions.
+		for (bool left : {false,true})
+		{
+			auto turnAngle = [&](bool original) {
+				v->ResetClass();
+				if (original)
+				{
+					v->_maxRotSpeed = v==tank ? bal::default_max_speed_rot : bal::heavy_max_speed_rot;
+					v->_rotatePower = v==tank ? bal::default_power_rot : bal::heavy_power_rot;
+					v->_Nw = v==tank ? bal::default_dry_fric_rot : bal::heavy_dry_fric_rot;
+				}
+				v->MoveTo(p);
+				v->SetDirection(vec2d(1,0));
+				v->_av = 0;
+				VehicleState state = {};
+				state._bState_RotateLeft = left;
+				state._bState_RotateRight = !left;
+				v->SetState(state);
+				float angle = 0;
+				for (int i=0; i<180; ++i)
+				{
+					const auto before = v->GetDirection();
+					v->TimeStepFixed(1.f/60);
+					GC_RigidBodyDynamic::ProcessResponse(1.f/60);
+					angle += atan2f(Vec2dCross(before,v->GetDirection()),Vec2dDot(before,v->GetDirection()));
+				}
+				v->SetState(VehicleState{});
+				v->TimeStepFixed(1.f/60);
+				GC_RigidBodyDynamic::ProcessResponse(1.f/60);
+				v->_av = 0;
+				return angle;
+			};
+			const float oldAngle = turnAngle(true);
+			const float newAngle = turnAngle(false);
+			TRACE("TURN %s left=%d old=%.4f new=%.4f",v->GetOwner()->GetClass().c_str(),left,oldAngle,newAngle);
+			if (fabsf(oldAngle)<1 || fabsf(newAngle/oldAngle-1.15f)>0.001f) return 147;
+		}
 		v->SetDirection(vec2d(1,0));
 		v->MoveTo(p);
 		v->GetVisual()->SyncWithParent();
@@ -349,7 +434,7 @@ static int CheckRoyaleSpeed(GC_Vehicle *tank, GC_Vehicle *heavy)
 				gun ? GC_Vehicle::AmmoName(GC_Vehicle::AmmoIndex(gun)) : "None",v->_lv.x,v->_lv.x/CELL_SIZE);
 			if (fabsf(v->_lv.x-expected)>0.01f) return 108;
 			// Compare actual movement to the balance sheet independently of engine power.
-			static constexpr float standardSpeeds[] = {9,6.2f,9,6.1f,8,7,9.5f,6,8.5f,12.88f,10.2f};
+			static constexpr float standardSpeeds[] = {9,6.2f,9,6.1f,8,7,9.5f,5.5f,8.5f,12.88f,10.2f};
 			static constexpr float heavySpeeds[] = {6.93f,5.02f,6.93f,6.93f,6.93f,6.93f,6.93f,6.93f,6.93f,12.87f,6.93f};
 			const int slot = 1 + GC_Vehicle::AmmoIndex(gun);
 			const float target = (v == tank ? standardSpeeds : heavySpeeds)[slot];
@@ -375,14 +460,34 @@ static int CheckRoyaleSpeed(GC_Vehicle *tank, GC_Vehicle *heavy)
 		if (v == tank && fabsf(v->GetMaxSpeed()/CELL_SIZE - 9.0f) >= 0.005f) return 112;
 		v->MoveTo(p+vec2d(0,256));
 	}
+	const auto winter = g_level->BattleBounds(Level::battleRegions[2]);
+	bool found[3] = {};
+	for (int y=14; y<160; ++y)
+		for (int x=14; x<160; ++x)
+		{
+			const vec2d pos(winter.left+x*CELL_SIZE, winter.top+y*CELL_SIZE);
+			const float depth = g_level->SnowDepth(pos);
+			if (depth < 0 || depth > 1) return 157;
+			const int sample = depth == 0 ? 0 : depth == 1 ? 2 : 1;
+			if (found[sample] || (sample == 1 && fabsf(depth-0.5f)>0.02f)) continue;
+			tank->MoveTo(pos);
+			tank->_lv = vec2d(300,0);
+			tank->GC_RigidBodyDynamic::TimeStepFixed(1.f/60);
+			const float distance = tank->GetPos().x-pos.x;
+			TRACE("SNOW depth %.3f travel %.3f",depth,distance);
+			if (fabsf(distance - 5*(1-0.5f*depth)) > 0.001f) return 158;
+			GC_RigidBodyDynamic::ProcessResponse(1.f/60);
+			found[sample] = true;
+		}
+	if (!found[0] || !found[1] || !found[2]) return 159;
 	TRACE("ROYALE_SPEED_OK");
 	return 0;
 }
 
-// Check real contact impulses after the truce, not just the damage filter.
+// Check real contact impulses from the first second, not just the damage filter.
 static int CheckRoyaleCollisions(GC_Vehicle *tank, GC_Vehicle *other)
 {
-	g_level->_time = 60;
+	g_level->_time = 0;
 	const vec2d p(175*CELL_SIZE+16,175*CELL_SIZE+16);
 	constexpr float dt = 1.0f/60;
 	auto hit = [&](GC_RigidBodyStatic *object, float speed = 1200, float expectedDamage = 0, bool crateFirst = false)
@@ -453,7 +558,7 @@ static int CheckRoyaleCollisions(GC_Vehicle *tank, GC_Vehicle *other)
 	if (!hit(crate,60) || !hit(wall,60)) return 85;
 	crate->_lv.Zero();
 	g_level->_time = 10;
-	if (!hit(crate) || !hit(wall)) return 86;
+	if (!hit(crate,1200,impact) || !hit(wall,1200,impact)) return 86;
 	g_level->_time = 60;
 	crate->_lv.Zero();
 	crate->SetHealth(30,30);
@@ -479,7 +584,7 @@ static int CheckRoyaleBalance(GC_Vehicle *attacker, GC_Vehicle *target)
 	if (fabsf(cannon->_timeReload - bal::cannon_reload * 1.05f) > 0.0001f) return 11;
 	auto *gauss = new GC_Weap_Gauss(p.x, p.y);
 	gauss->Attach(attacker);
-	if (fabsf(gauss->_timeReload - bal::gauss_reload * 1.10f) > 0.0001f) return 12;
+	if (fabsf(gauss->_timeReload - bal::royale_gauss_interval) > 0.5f/60) return 12;
 	auto *flamer = new GC_Weap_Zippo(p.x, p.y);
 	flamer->Attach(attacker);
 	AIWEAPSETTINGS settings = {};
@@ -487,9 +592,26 @@ static int CheckRoyaleBalance(GC_Vehicle *attacker, GC_Vehicle *target)
 	if (settings.fAttackRadius_max != 12 * CELL_SIZE ||
 		settings.fProjectileSpeed != SPEED_FIRE * 1.5f) return 13;
 
+	// Real input at t=0 must immediately consume ammo. Isolate the damage
+	// field by expiring a spark before its first collision step.
+	g_level->_time = 0;
+	const int slot = GC_Vehicle::AmmoIndex(flamer);
+	const int ammo = attacker->battleAmmo[slot];
+	attacker->_stateReal._bState_Fire = true;
+	attacker->TimeStepFixed(1.f/60);
+	attacker->_stateReal._bState_Fire = false;
+	flamer->TimeStepFixed(1.f/60);
+	if (attacker->battleAmmo[slot] != ammo-1) return 126;
+	auto *spark = new GC_FireSpark(target->GetPos()+vec2d(3,0),vec2d(600,0),attacker,attacker->GetOwner(),false);
+	if (fabsf(spark->GetHitDamage()-DAMAGE_FIRE_HIT*2.4f)>0.0001f) return 127;
+	const float beforeBurn = target->GetHealth();
+	spark->SetLifeTime(0);
+	spark->TimeStepFixed(0.1f);
+	if (fabsf(beforeBurn-target->GetHealth()-DAMAGE_FIRE*2.4f*0.8f*0.1f)>0.001f) return 128;
+	TRACE("ROYALE_FIRE_OK hit=%.3f burn=%.3f",DAMAGE_FIRE_HIT*2.4f,DAMAGE_FIRE*2.4f);
+
 	auto *ram = new GC_Weap_Ram(p.x, p.y);
 	ram->Attach(attacker);
-	g_level->_time = 60;
 	const float hp = target->GetHealth();
 	target->TakeDamage(20, target->GetPos(), attacker->GetOwner());
 	if (fabsf(hp - target->GetHealth() - 20) > 0.001f) return 14;
@@ -510,8 +632,18 @@ static int CheckRoyaleBalance(GC_Vehicle *attacker, GC_Vehicle *target)
 		g_level->_time = seconds;
 		g_level->UpdateAirDrops(g_level->BattleArea());
 	};
-	update(289);
 	auto &drops = g_level->drops;
+	for (size_t i=0; i<std::size(Level::DropTimes); ++i)
+	{
+		const float landing = Level::DropTimes[i];
+		update(landing-10.1f);
+		if (drops[i].Countdown(g_level->_time) != -1) return 129;
+		if (i == 2) break;
+		update(landing-10);
+		for (int left=10; left>=0; --left)
+			if (drops[i].Countdown(landing-left+0.5f) != left) return 130;
+		if (drops[i].Countdown(landing+1) != -1) return 131;
+	}
 	if (drops[0].landing != 120 || drops[1].landing != 240 || drops[2].Active()) return 16;
 	update(290);
 	if (drops[2].landing != 300 || !g_level->IsDropMarked(2, 3) || g_level->IsDropMarked(2, 4)) return 17;
@@ -521,7 +653,7 @@ static int CheckRoyaleBalance(GC_Vehicle *attacker, GC_Vehicle *target)
 	update(299);
 	if (!drops[2].Active()) return 19;
 	update(300);
-	if (!drops[2].open || !(attacker->GetOwner()->checkedDrops & 4)) return 20;
+	if (!drops[2].open || !(attacker->GetOwner()->checkedDrops & 4) || drops[2].Countdown(300) != 0) return 20;
 	update(360);
 	if (drops[3].landing != 0) return 21;
 
@@ -536,7 +668,7 @@ static int CheckRoyaleBalance(GC_Vehicle *attacker, GC_Vehicle *target)
 	ac->TimeStepFixed(0.15f);
 	ac->Fire();
 	ac->TimeStepFixed(0.1f);
-	if (!ac->_crosshair || ac->_crosshair->GetDirection().x != 1) return 117;
+	if (!ac->_crosshair || (ac->_crosshair->GetDirection()-vec2d(ac->_time*5)).sqr() > 0.0001f) return 117;
 	GC_Weapon *mg = new GC_Weap_Minigun(centre.x,centre.y);
 	mg->Attach(attacker);
 	mg->ProcessRotate(1.f/60);
@@ -640,12 +772,12 @@ static int CheckRoyaleEdges(GC_Player *player, GC_Player *other)
 	tank->TimeStepFixed(dt);
 	GC_RigidBodyDynamic::ProcessResponse(dt);
 	g_level->AdvanceBattleRoyale();
-	if (player->GetVehicle() || player->battleResult.place != 32) return 35;
+	if (player->GetVehicle() || player->battleResult.place != 25) return 35;
 	g_level->_time += 20;
 	const auto area = g_level->BattleArea();
 	other->GetVehicle()->MoveTo(vec2d(area.left - 1, h/2));
 	g_level->AdvanceBattleRoyale();
-	if (other->GetVehicle() || other->battleResult.place != 31) return 36;
+	if (other->GetVehicle() || other->battleResult.place != 24) return 36;
 	TRACE("ROYALE_EDGES_OK");
 	return 0;
 }
@@ -757,10 +889,146 @@ static int CheckRoyaleFlag(GC_Player *a, GC_Player *b, GC_Player *c, int seed)
 	return 0;
 }
 
+// Measure actual ammunition consumption at the default network tick rate.
+// This includes charge time and magazine changes, unlike _timeReload alone.
+static int CheckReloads(GC_Vehicle *tank)
+{
+	const vec2d p(175*CELL_SIZE+16,175*CELL_SIZE+16);
+	tank->MoveTo(p);
+	tank->SetDirection(vec2d(1,0));
+	tank->GetVisual()->SyncWithParent();
+	GC_Weapon *guns[] = {
+		new GC_Weap_RocketLauncher(p.x,p.y), new GC_Weap_AutoCannon(p.x,p.y),
+		new GC_Weap_Cannon(p.x,p.y), new GC_Weap_Plazma(p.x,p.y),
+		new GC_Weap_Gauss(p.x,p.y), new GC_Weap_Ram(p.x,p.y),
+		new GC_Weap_BFG(p.x,p.y), new GC_Weap_Ripper(p.x,p.y),
+		new GC_Weap_Minigun(p.x,p.y), new GC_Weap_Zippo(p.x,p.y)
+	};
+	constexpr float dt = 1.f/60;
+	for (auto *gun : guns)
+	{
+		gun->Attach(tank);
+		gun->ProcessRotate(dt);
+		const int slot = GC_Vehicle::AmmoIndex(gun);
+		int &ammo = tank->battleAmmo[slot];
+		ammo = 1000;
+		std::vector<int> shots;
+		for (int tick=0; tick<(slot == 6 ? 1400 : 600); ++tick)
+		{
+			const int before = ammo;
+			gun->Fire();
+			gun->TimeStepFixed(dt);
+			if (ammo < before) shots.push_back(tick);
+			FOREACH_SAFE(g_level->GetList(LIST_projectiles), GC_Projectile, shot)
+				if (!shot->IsKilled()) shot->Kill();
+		}
+		if (shots.size() < 2) return 132;
+		int gap = 0;
+		for (size_t i=1; i<shots.size(); ++i) gap = std::max(gap,shots[i]-shots[i-1]);
+		TRACE("RELOAD slot=%d shots=%d first=%d interval=%d maxGap=%d last=%d",
+			slot,int(shots.size()),shots.front(),shots[1]-shots[0],gap,shots.back());
+		// At 60 Hz check the whole gap and the cadence inside a burst.
+		if (slot == 0 && (shots.size() < 7 || gap != 86 || shots[1]-shots[0] != 8 || shots[6]-shots[5] != 86)) return 133;
+		if (slot == 1 && (shots.size() < 31 || gap != 129 || shots[1]-shots[0] != 9 || shots[30]-shots[29] != 129)) return 134;
+		if (slot == 4 && gap != 180) return 135;
+		if (slot == 6 && gap != 450) return 136;
+	}
+	// Force one bounce and then a burst. The multiplier applies to actual
+	// damage, not the energy used to decide how many bounces remain.
+	auto *wall = new GC_Wall(p.x+96,p.y);
+	wall->SetHealth(500,500);
+	SafePtr<GC_Disk> disk(new GC_Disk(p+vec2d(24,0),vec2d(1000,0),tank,tank->GetOwner(),false));
+	const float base = disk->GetHitDamage();
+	disk->TimeStepFixed(0.1f);
+	if (disk->IsKilled() || fabsf(500-wall->GetHealth()-1.1f*base)>0.001f ||
+	    fabsf(disk->GetHitDamage()-(base-DAMAGE_DISK_FADE))>0.001f) return 137;
+	disk->Kill();
+	SafePtr<GC_Disk> last(new GC_Disk(p+vec2d(24,0),vec2d(1000,0),tank,tank->GetOwner(),false));
+	last->SetHitDamage(DAMAGE_DISK_FADE);
+	last->TimeStepFixed(0.1f);
+	int fragments = 0;
+	FOREACH(g_level->GetList(LIST_projectiles), GC_Projectile, shot)
+		if (!shot->IsKilled() && dynamic_cast<GC_Bullet*>(shot))
+		{
+			if (fabsf(shot->GetHitDamage()-DAMAGE_BULLET*1.1f)>0.0001f) return 138;
+			++fragments;
+		}
+	if (!last->IsKilled() || fragments != 14) return 139;
+	TRACE("RIPPER_OK disk=%.3f fragment=%.3f",1.1f*base,1.1f*DAMAGE_BULLET);
+	TRACE("ROYALE_RELOAD_OK");
+	return 0;
+}
+
+static int CheckRoyaleDoors(GC_Vehicle *tank)
+{
+	bool horizontal = false, vertical = false;
+	FOREACH(g_level->GetList(LIST_objects), GC_Object, obj)
+	{
+		auto *door = dynamic_cast<GC_SlidingDoor*>(obj);
+		if (!door) continue;
+		const vec2d p = door->GetPos(), axis = door->GetDirection();
+		const vec2d normal(-axis.y, axis.x);
+		const vec2d a = p - normal*64, b = p + normal*64;
+		if (axis.x) horizontal = true;
+		else vertical = true;
+		if (door->GetFrameCount()!=13 || door->GetHalfLength()!=48 || door->GetHalfWidth()!=16 ||
+			door->GetCurrentFrame()!=0 || door->GetPassability()!=0) return 140;
+		const auto blocked = [&] {
+			vec2d point, n;
+			float depth;
+			return door->CollideWithRect(vec2d(18,18),p,normal,point,n,depth);
+		};
+		tank->SetDirection(normal);
+		const float threshold = door->GetHalfWidth()+2.5f*tank->GetHalfLength();
+		tank->MoveTo(p-normal*(threshold+1));
+		door->TimeStepFixed(0.2f);
+		if (door->GetCurrentFrame()!=0 || !blocked() || g_level->HasLineOfSight(a,b)) return 141;
+		if (door->TakeDamage(10000,p,nullptr) || door->IsKilled()) return 142;
+		tank->MoveTo(p-normal*threshold);
+		door->TimeStepFixed(0.08f);
+		if (door->GetCurrentFrame()==0 || door->GetCurrentFrame()==12) return 143;
+		door->TimeStepFixed(0.08f);
+		tank->MoveTo(p);
+		door->TimeStepFixed(1.f);
+		if (door->GetCurrentFrame()!=12 || blocked() || !g_level->HasLineOfSight(a,b)) return 144;
+		tank->MoveTo(b);
+		for (int i=0; i<45; ++i) door->TimeStepFixed(1.f/60);
+		if (door->GetCurrentFrame()!=0 || !blocked() || g_level->HasLineOfSight(a,b)) return 145;
+		for (float speed : {5.5f, 9.f, 12.88f, 18.78f, 22.f})
+		for (int sign : {-1,1})
+		for (int fps : {30,60})
+		{
+			const float dt=1.f/fps;
+			const vec2d dir=normal*float(sign);
+			tank->SetDirection(dir);
+			tank->_lv=dir*(speed*CELL_SIZE);
+			// Start just outside the sensor to exercise the worst tick alignment.
+			for (float distance=threshold+0.01f; distance>0; distance-=speed*CELL_SIZE*dt)
+			{
+				tank->MoveTo(p-dir*distance);
+				door->TimeStepFixed(dt);
+				vec2d point,n;
+				float depth;
+				if (door->CollideWithRect(vec2d(tank->GetHalfLength(),tank->GetHalfWidth()),
+					tank->GetPos()+tank->_lv*dt,dir,point,n,depth)) return 148;
+			}
+			tank->_lv.Zero();
+			tank->MoveTo(b);
+			for (int i=0; i<45; ++i) door->TimeStepFixed(1.f/60);
+			if (!blocked()) return 149;
+		}
+		if (horizontal && vertical) break;
+	}
+	if (!horizontal || !vertical) return 146;
+	TRACE("ROYALE_DOORS_OK");
+	return 0;
+}
+
 // One match per process. Keep the normal roster, simulation steps and scorekeeping.
 void ZodApp::Idle()
 {
 	const bool check = __argc == 3 && !strcmp(__argv[2], "--check-balance");
+	const bool reload = __argc == 3 && !strcmp(__argv[2], "--check-reload");
 	const bool edges = __argc == 3 && !strcmp(__argv[2], "--check-edges");
 	const bool crates = __argc == 3 && !strcmp(__argv[2], "--check-crates");
 	const bool flag = __argc == 3 && !strcmp(__argv[2], "--check-flag");
@@ -770,7 +1038,8 @@ void ZodApp::Idle()
 	const bool visual = __argc == 3 && !strcmp(__argv[2], "--check-visual");
 	const bool combat = __argc == 3 && !strcmp(__argv[2], "--check-combat");
 	const bool speed = __argc == 3 && !strcmp(__argv[2], "--check-speed");
-	const int seed = (__argc == 2 || check || edges || crates || flag || flagBots || range || collisions || visual || combat || speed) ? atoi(__argv[1]) : 0;
+	const bool doors = __argc == 3 && !strcmp(__argv[2], "--check-doors");
+	const int seed = (__argc == 2 || check || reload || edges || crates || flag || flagBots || range || collisions || visual || combat || speed || doors) ? atoi(__argv[1]) : 0;
 	if (seed <= 0) { PostQuitMessage(2); return; }
 	g_level->Clear();
 	g_level->init_newdm(g_fs->Open("maps/check.map")->QueryStream(), seed);
@@ -802,7 +1071,17 @@ void ZodApp::Idle()
 	std::vector<Record> bots;
 	FOREACH(g_level->GetList(LIST_players), GC_Player, p)
 		if (!p->IsKilled() && p->GetVehicle()) bots.push_back({p});
-	if (bots.size() != 32 || !g_level->IsBattleRoyale()) { PostQuitMessage(3); return; }
+	if (bots.size() != 25 || !g_level->IsBattleRoyale()) { PostQuitMessage(3); return; }
+	if (doors)
+	{
+		PostQuitMessage(CheckRoyaleDoors(bots[0].player->GetVehicle()));
+		return;
+	}
+	if (reload)
+	{
+		PostQuitMessage(CheckReloads(bots[0].player->GetVehicle()));
+		return;
+	}
 	if (combat || speed)
 	{
 		auto test = combat ? CheckRoyaleCombat : CheckRoyaleSpeed;
@@ -888,12 +1167,9 @@ void ZodApp::Idle()
 			b.last = slot < 0 ? none : slot;
 			b.ammo = slot < 0 ? 0 : v->battleAmmo[slot];
 			if (b.first == none) b.first = b.last;
-			if (!g_level->BattleTruce())
-			{
-				auto &gun = b.byGun[b.last];
-				++gun.frames;
-				if (!b.ammo) ++gun.dry;
-			}
+			auto &gun = b.byGun[b.last];
+			++gun.frames;
+			if (!b.ammo) ++gun.dry;
 		}
 	}
 	if (!g_level->_limitHit) { PostQuitMessage(4); return; }

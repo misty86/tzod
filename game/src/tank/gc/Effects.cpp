@@ -110,7 +110,8 @@ void GoldEdge(const EdgeSample &a, const EdgeSample &b, const GoldStop (&profile
 	}
 }
 
-// The heading arrow follows the game clock and pauses with the game.
+// One reflection passes a given point every three seconds. All markers use
+// the same game clock, so motion is independent of frame rate and pauses.
 float GoldPhase()
 {
 	return PI2 * (fmodf(g_level->_time, 3.f) / 3.f);
@@ -118,7 +119,7 @@ float GoldPhase()
 
 void GoldRing(const vec2d &pos)
 {
-	// Leave the centre and the original white sight unobstructed.
+	// Leave the centre and the original rotating white sight unobstructed.
 	static const GoldStop rim[] = {
 		{4.7f, 0, 0},
 		{6.1f, 0xff063575, 0xff2e9ffd},
@@ -130,9 +131,14 @@ void GoldRing(const vec2d &pos)
 		{13,   0x26000f24, 0x65003b65},
 		{18,   0, 0}
 	};
+	// Six glints drift clockwise. Keep the rim fixed to avoid pixel shimmer.
+	const float phase = GoldPhase();
 	constexpr int steps = 48;
 	auto sample = [&](int i) {
-		return EdgeSample{pos,vec2d(PI2*i/steps),0.5f};
+		const float angle = PI2*i/steps;
+		const vec2d dir(angle);
+		const float spot = 0.5f - 0.5f*cosf(6*angle - phase);
+		return EdgeSample{pos,dir,spot*spot*(0.85f-0.15f*dir.y)};
 	};
 	EdgeSample prev = sample(0);
 	for (int i=1; i<=steps; ++i)
@@ -216,14 +222,15 @@ void AimMarker(const vec2d &pos, const vec2d &dir, bool compact)
 	const auto texture = compact ? thin.GetTexture() : normal.GetTexture();
 	if (compact)
 	{
+		const float phase = GoldPhase();
 		for (bool halo : {true,false})
-			GoldLine(pos-dir*3.5f,pos+dir*3.5f,halo,PI/2);
+			GoldLine(pos-dir*3.5f,pos+dir*3.5f,halo,phase);
 		g_render->SetMode(RM_WHITE_MASK);
 	}
 	else
 	{
 		GoldRing(pos);
-		// A fine bronze edge keeps the arms distinct on snow.
+		// A fine bronze edge keeps the rotating arms distinct on snow.
 		for (const vec2d offset : {vec2d(-1,0),vec2d(1,0),vec2d(0,-1),vec2d(0,1)})
 			g_texman->DrawSprite(texture, 0, 0xb8000e27, pos.x+offset.x, pos.y+offset.y, dir);
 	}

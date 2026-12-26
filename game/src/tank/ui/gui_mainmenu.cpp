@@ -275,6 +275,12 @@ void MainMenuDlg::OnNetworkProfile()
 //	dlg->eventClose.bind(&MainMenuDlg::OnCloseChild, this);
 }
 
+void MainMenuDlg::OnRestartMap()
+{
+	if( g_server && g_server->RestartMap() )
+		Close(_resultOK);
+}
+
 void MainMenuDlg::OnDisconnect()
 {
 	if( !g_client || !g_client->IsInOnlineGame() )
@@ -431,6 +437,9 @@ bool MainMenuDlg::OnRawChar(int c)
 {
 	switch(c)
 	{
+	case VK_F6:
+		if( _ptype == PT_MULTIPLAYER ) OnRestartMap();
+		break;
 	case VK_F2:
 		OnNewGame();
 		break;
@@ -486,6 +495,11 @@ void MainMenuDlg::CreatePanel()
 		{
 			_disconnect = Button::Create(_panel, g_lang.network_disconnect.Get(), 400, y);
 			_disconnect->eventClick.bind(&MainMenuDlg::OnDisconnect, this);
+			if( g_server )
+			{
+				_restart = Button::Create(_panel, "Начать карту заново (F6)", 300, 0, 196, 24);
+				_restart->eventClick.bind(&MainMenuDlg::OnRestartMap, this);
+			}
 		}
 		break;
 	case PT_EDITOR:
@@ -523,6 +537,11 @@ void MainMenuDlg::OnTimeStep(float dt)
 	{
 		_disconnect->Destroy();
 		_disconnect = nullptr;
+		if( _restart )
+		{
+			_restart->Destroy();
+			_restart = nullptr;
+		}
 	}
 
 	switch( _pstate )
@@ -550,6 +569,7 @@ void MainMenuDlg::OnTimeStep(float dt)
 			_panel->Move(0, -_panelFrame->GetHeight());
 			_panelTitle = NULL;
 			_disconnect = nullptr;
+			_restart = nullptr;
 
 			if( PT_NONE != _ptype )
 			{

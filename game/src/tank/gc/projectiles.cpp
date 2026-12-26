@@ -28,7 +28,7 @@ namespace weapon_range
 	// These are final ranges in cells, independent of the general 1.5x bonus.
 	float Autocannon() { return (g_level->IsBattleRoyale() ? 20.f : bal::autocannon_range) * CELL_SIZE; }
 	float Plasma()     { return (g_level->IsBattleRoyale() ? 24.f : bal::plazma_range) * CELL_SIZE; }
-	float Bfg()        { return (g_level->IsBattleRoyale() ? 40.f : bal::bfg_range) * CELL_SIZE; }
+	float Bfg()        { return (g_level->IsBattleRoyale() ? 35.f : bal::bfg_range) * CELL_SIZE; }
 	float Minigun()    { return (g_level->IsBattleRoyale() ? 16.f : bal::minigun_range) * CELL_SIZE; }
 	float Flamer()     { return (g_level->IsBattleRoyale() ? 12.f : bal::zippo_range) * CELL_SIZE; }
 
@@ -920,13 +920,18 @@ IMPLEMENT_SELF_REGISTRATION(GC_FireSpark)
 	return true;
 }
 
+static float FlamerDamageScale()
+{
+	return g_level->IsBattleRoyale() ? 2.4f : 1.f;
+}
+
 GC_FireSpark::GC_FireSpark(const vec2d &x, const vec2d &v, GC_RigidBodyStatic *ignore, GC_Player* owner, bool advanced)
   : GC_Projectile(ignore, owner, advanced, TRUE, x, v, "projectile_fire", weapon_range::Flamer())
   , _time(0)
   , _timeLife(1)
   , _rotation(frand(10) - 5)
 {
-	SetHitDamage(DAMAGE_FIRE_HIT);
+	SetHitDamage(DAMAGE_FIRE_HIT * FlamerDamageScale());
 	SetTrailDensity(4.5f);
 	SetFrame(rand() % GetFrameCount());
 	SetupLight();
@@ -1005,7 +1010,7 @@ bool GC_FireSpark::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec
 	if( GetAdvanced() && GetOwner() != object->GetOwner()
 		&& (g_level->net_rand()&1) && CheckFlags(GC_FLAG_FIRESPARK_SETFIRE) )
 	{
-		new GC_HealthDaemon(object, GetOwner(), 10.0f, 3.0f);
+		new GC_HealthDaemon(object, GetOwner(), 10.0f * FlamerDamageScale(), 3.0f);
 	}
 
 	ApplyHitDamage(object, hit);
@@ -1039,7 +1044,7 @@ float GC_FireSpark::FilterDamage(float damage, GC_RigidBodyStatic *object)
 	assert(!object->IsKilled());
 	if( GetAdvanced() && GetOwner() != object->GetOwner() )
 	{
-		return CheckFlags(GC_FLAG_FIRESPARK_HEALOWNER) ? -damage : 0;
+		return CheckFlags(GC_FLAG_FIRESPARK_HEALOWNER) ? -damage / FlamerDamageScale() : 0;
 	}
 	return damage;
 }
@@ -1082,7 +1087,7 @@ void GC_FireSpark::TimeStepFixed(float dt)
 				else
 				{
 					vec2d d = dist.Normalize() + g_level->net_vrand(1.0f);
-					object->TakeDamage(damage, object->GetPos() + d, GetOwner());
+					object->TakeDamage(damage * FlamerDamageScale(), object->GetPos() + d, GetOwner());
 				}
 			}
 		}
@@ -1326,6 +1331,12 @@ void GC_Disk::Serialize(SaveFile &f)
 	if( CheckFlags(digging::HasDigState) ) f.Serialize(_bricksCut);
 }
 
+// Scale damage dealt, leaving the disk's bounce budget and impulse intact.
+static float RipperDamageScale()
+{
+	return g_level->IsBattleRoyale() ? 1.1f : 1.f;
+}
+
 bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &norm, float relativeDepth)
 {
 	if( digging::EnabledFor(object) )
@@ -1349,6 +1360,13 @@ bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &n
 	SetHitDamage(GetHitDamage() - DAMAGE_DISK_FADE);
 	SetHitImpulse(GetHitDamage() / DAMAGE_DISK_MAX * 20);
 
+	auto fragment = [&](float a1, float a2) {
+		auto *bullet = new GC_Bullet(GetPos(),
+			vec2d(a1 + g_level->net_frand(a2 - a1)) * (g_level->net_frand(2000.0f) + 3000.0f),
+			GetIgnore(), GetOwner(), GetAdvanced());
+		bullet->SetHitDamage(bullet->GetHitDamage() * RipperDamageScale());
+		bullet->LimitRange(left);
+	};
 	if( GetHitDamage() <= 0 )
 	{
 		float a = norm.Angle();
@@ -1358,12 +1376,7 @@ bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &n
 
 		for( int n = 0; n < 14; ++n )
 		{
-			(new GC_Bullet(
-				GetPos(),
-				vec2d(a1 + g_level->net_frand(a2 - a1)) * (g_level->net_frand(2000.0f) + 3000.0f),
-				GetIgnore(),
-				GetOwner(),
-				GetAdvanced()))->LimitRange(left);
+			fragment(a1, a2);
 		}
 
 		fx::DiskBurst(hit);
@@ -1381,12 +1394,7 @@ bool GC_Disk::OnHit(GC_RigidBodyStatic *object, const vec2d &hit, const vec2d &n
 
 		for( int n = 0; n < 11; ++n )
 		{
-			(new GC_Bullet(
-				GetPos(),
-				vec2d(a1 + g_level->net_frand(a2 - a1)) * (g_level->net_frand(2000.0f) + 3000.0f),
-				GetIgnore(),
-				GetOwner(),
-				true))->LimitRange(left);
+			fragment(a1, a2);
 		}
 	}
 
@@ -1407,6 +1415,7 @@ void GC_Disk::SpawnTrailParticle(const vec2d &pos)
 float GC_Disk::FilterDamage(float damage, GC_RigidBodyStatic *object)
 {
 	assert(!object->IsKilled());
+	damage *= RipperDamageScale();
 	if( GetAdvanced() && GetOwner() == object->GetOwner() )
 	{
 		return damage / 3; // one third of damage to owner

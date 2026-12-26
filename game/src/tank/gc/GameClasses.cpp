@@ -330,7 +330,18 @@ void GC_Explosion::Boom(float radius, float damage)
 			++cdit;
 
 			if( pDamObject->IsKilled() ) continue;
-			if( GC_Wall_Concrete::GetTypeStatic() == pDamObject->GetType() )
+			if (auto *door = dynamic_cast<GC_SlidingDoor*>(pDamObject))
+			{
+				if (door->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM)) continue;
+				for (int i = -1; i <= 1; ++i)
+				{
+					const vec2d p = door->GetPos() / CELL_SIZE + door->GetDirection() * float(i);
+					node.x = int(p.x);
+					node.y = int(p.y);
+					field[coord(node.x, node.y)] = node;
+				}
+			}
+			else if( GC_Wall_Concrete::GetTypeStatic() == pDamObject->GetType() )
 			{
 				node.x = int(pDamObject->GetPos().x / CELL_SIZE);
 				node.y = int(pDamObject->GetPos().y / CELL_SIZE);

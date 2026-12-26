@@ -19,6 +19,9 @@ struct NetworkStats
 struct ControlPacket;
 struct PlayerDesc;
 struct BotDesc;
+struct PlayerDescEx;
+struct MapRestart;
+class GC_Player;
 
 class Peer;
 class Variant;
@@ -96,6 +99,11 @@ public:
 	bool _loadPending;
 	int  _resyncEpoch;
 	std::vector<char> _snapshot;
+	std::vector<char> _mapData; // verified original map, including on clients that rejoined
+	std::unique_ptr<MapRestart> _restart;
+	void RestartMap(const MapRestart &restart);
+	GC_Player *SetPlayerInfo(const PlayerDescEx &pde);
+	void AddBot(const BotDesc &bd);
 	bool _inProgress; // joined a running game: it starts with the first snapshot
 
 	// a client plays with the host's balance and gets its own values back after the game
@@ -172,6 +180,7 @@ private:
 	void ClSnapshotRequest(Peer *from, int task, const Variant &arg);
 	void ClSnapshotChunk(Peer *from, int task, const Variant &arg);
 	void ClResync(Peer *from, int task, const Variant &arg);
+	void ClRestart(Peer *from, int task, const Variant &arg);
 	void ClBalance(Peer *from, int task, const Variant &arg);
 	void ClEvent(Peer *from, int task, const Variant &arg);
 };

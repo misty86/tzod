@@ -15,6 +15,10 @@
 
 
 return {
+{
+   file="textures/walls/sliding_door.tga",
+   content={sliding_door={right=96, bottom=416, yframes=13}}
+},
 --------------------------------------
 {
    file="textures/background/back01.tga",

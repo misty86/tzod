@@ -236,7 +236,10 @@ void GC_RigidBodyDynamic::TimeStepFixed(float dt)
 	const auto *vehicle = dynamic_cast<const GC_Vehicle*>(this);
 	const auto *visual = dynamic_cast<const GC_VehicleVisualDummy*>(this);
 	const auto *carrier = vehicle ? vehicle : visual ? visual->GetParentVehicle() : nullptr;
-	vec2d next = GetPos() + _lv * dt;
+	// Scale ground travel once, keeping the drivetrain velocity for the
+	// next step. This also covers reversing, boosts and local prediction.
+	const float travel = carrier ? 1.f - 0.5f*g_level->SnowDepth(GetPos()) : 1.f;
+	vec2d next = GetPos() + _lv * (dt * travel);
 	vec2d da(_av * dt);
 	vec2d dirTmp = Vec2dAddDirection(GetDirection(), da);
 	dirTmp.Normalize();
@@ -533,7 +536,7 @@ void GC_RigidBodyDynamic::ProcessResponse(float dt)
 				bool o2 = !it->obj2_s->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM);
 
 				// Process a charge once, before the solver pushes the crate away.
-				if (i == 0 && !it->damageOnImpact && o1 && o2 && !g_level->BattleTruce())
+				if (i == 0 && !it->damageOnImpact && o1 && o2)
 				{
 					if (auto *tank = dynamic_cast<GC_Vehicle*>(it->obj1_d))
 						RamObstacle(*tank, *it->obj2_s, it->n, it->o);

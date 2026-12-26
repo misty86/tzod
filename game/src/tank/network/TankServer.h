@@ -62,6 +62,7 @@ class TankServer
 
 	// resynchronization: while a player returns, every peer loads a snapshot of the host's level
 	bool  _resync;
+	bool  _restarting = false;
 	int   _resyncEpoch;       // also the epoch of the control packets and frames
 	DWORD _resyncStart;
 	unsigned short _returningId; // 0 if the returning player is gone
@@ -93,6 +94,7 @@ class TankServer
 	void CheckAllReady();
 	void AssignTeamSkin(PlayerDesc &desc, unsigned short editingId = 0) const;
 	void BeginResync(PeerServer *returning);
+	void BeginNewEpoch();
 	void CheckResyncComplete();
 	bool IsHostClient(const PeerServer *peer) const;
 	const PlayerDescEx* FindPlayerInfo(unsigned short id) const;
@@ -119,6 +121,9 @@ public:
 
 	// called once per main loop iteration outside of any network callback
 	void Update();
+
+	// Local host only. No remote request can start another match.
+	bool RestartMap();
 
 	// the host's own client has saved its level for the resynchronization
 	void OnSnapshot(int epoch, const std::vector<char> &data);

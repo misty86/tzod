@@ -200,8 +200,10 @@ void TankServer::Update()
 			_resyncStart = now;
 		}
 	}
-	else
+	else if( !g_level->_limitHit )
 	{
+		// The results screen stops simulation and input. ENet still services
+		// connections above, so waiting here must not trigger the input timeout.
 		SendFrames();
 
 		// A player whose connection silently died (a VPN hiccup) would drive with his last
@@ -814,15 +816,50 @@ void TankServer::BeginResync(PeerServer *returning)
 		TRACE("sv: desync; resync %d", _resyncEpoch + 1);
 		BroadcastTextMessage(g_lang.net_msg_desync.Get());
 	}
-	_resync = true;
-	_resyncStart = timeGetTime();
-	_checksums.clear();
-
 	// the snapshot is taken after the last frame sent
 	EventStamp stamp = { _framesSent, false };
 	host->Post(CL_POST_EVENT, Variant(stamp));
 	host->Post(CL_POST_SNAPSHOT_REQUEST, Variant(_resyncEpoch + 1));
+	BeginNewEpoch();
+}
 
+bool TankServer::RestartMap()
+{
+	if( !_gameStarted || _shutDown || _resync || !g_client || !g_client->IsInOnlineGame() )
+		return false;
+
+	BeginNewEpoch();
+	_restarting = true;
+	MapRestart restart = { _resyncEpoch, _gameInfo.seed + (unsigned long)_resyncEpoch, _balance };
+	for( const auto &post : _players )
+	{
+		if( post.first == CL_POST_ADDBOT )
+		{
+			const auto &bot = post.second.Value<BotDesc>();
+			restart.slots.push_back({ {bot.pd, 0}, (int)bot.level, false });
+		}
+		else
+		{
+			const auto &player = post.second.Value<PlayerDescEx>();
+			restart.slots.push_back({ player, -1, _absentIds.count(player.id) != 0 });
+		}
+	}
+	TRACE("sv: restarting map, epoch %d, %d connected", _resyncEpoch, _connectedCount);
+	Variant message(restart);
+	for( auto &client : _clients )
+		if( client->descValid && !client->dead )
+			client->Post(CL_POST_RESTART, message);
+	return true;
+}
+
+void TankServer::BeginNewEpoch()
+{
+	_resync = true;
+	_resyncStart = timeGetTime();
+	_checksums.clear();
+#ifdef NETWORK_DEBUG
+	_frame2cs.clear();
+#endif
 	// a new timeline: frames, events and control packets count from 0 again
 	++_resyncEpoch;
 	_framesSent = 0;
@@ -831,6 +868,7 @@ void TankServer::BeginResync(PeerServer *returning)
 	for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )
 	{
 		(*it)->pending.clear();
+		(*it)->lastCtrl = ControlPacket();
 		(*it)->resyncDone = false;
 	}
 }
@@ -950,7 +988,13 @@ void TankServer::CheckResyncComplete()
 		BroadcastEvent(CL_POST_BALANCE, Variant(_balance));
 	}
 
-	if( _returningId )
+	if( _restarting )
+	{
+		_restarting = false;
+		TRACE("sv: map restarted, epoch %d, %d connected", _resyncEpoch, _connectedCount);
+		BroadcastTextMessage("Карта запущена заново");
+	}
+	else if( _returningId )
 	{
 		bool present = false;
 		for( PeerList::iterator it = _clients.begin(); it != _clients.end(); ++it )

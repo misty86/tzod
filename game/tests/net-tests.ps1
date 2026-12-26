@@ -11,7 +11,7 @@
 # The instances use UDP port 1946 by default (1945 may be taken by a tunnel such as Porthole).
 param(
   [string]$Build = 'build-netdbg',
-  [string[]]$Tests = @('bad-network', 'freeze', 'host-window', 'rejoin', 'golden'),
+  [string[]]$Tests = @('bad-network', 'freeze', 'host-window', 'rejoin', 'restart', 'golden'),
   [int]$Port = 1946,
   [string]$Map = 'dm1', # the map of the network games (golden replays are recorded on dm1)
   [switch]$KeepWork
@@ -33,12 +33,12 @@ function Pass($test, $what) { $script:results += [pscustomobject]@{ Test = $test
 function Fail($test, $what) { $script:results += [pscustomobject]@{ Test = $test; Result = 'FAIL'; Detail = $what } }
 function Check($test, [bool]$ok, $what) { if ($ok) { Pass $test $what } else { Fail $test $what } }
 
-function New-Config($name, $nick, $team) {
+function New-Config($name, $nick, $team, $minutes = 0) {
   $f = "$work\$name.cfg"
   @"
 cl_playerinfo = { nick = "$nick", team = $team, platform_class = "default", profile = "", skin = "" };
 cl_fraglimit = 0;
-cl_timelimit = 0;
+cl_timelimit = $minutes;
 cl_autolatency = true;
 r_askformode = false;
 r_fullscreen = false;
@@ -130,8 +130,8 @@ function Test-Replay($test, $rec) {
   Check $test ($p.ExitCode -eq 0) "replay of $(Split-Path $rec -Leaf): exit $($p.ExitCode); $verdict"
 }
 
-function Start-Host($extra) {
-  New-Config host 'Host' 0 | Out-Null
+function Start-Host($extra, $minutes = 0) {
+  New-Config host 'Host' 0 $minutes | Out-Null
   Start-Game host "--host `"$Map`" --bots 2 --autodrive --record `"$work\host.tzrec`" $extra"
 }
 
@@ -207,6 +207,40 @@ function Test-HostWindow {
   Test-Replay $t "$work\good.tzrec"
 }
 
+# With -Tests restart-finish on dm1, wait on the scoreboard longer than the
+# idle timeout before the second restart. F6 alone only works after match end.
+function Test-Restart([switch]$AfterLimit) {
+  $t = if ($AfterLimit) { 'restart-finish' } else { 'restart' }
+  New-Config good 'Good' 1 | Out-Null
+  $h = Start-Host '--autoready 2' ([int]$AfterLimit.IsPresent); Start-Sleep 2
+  $g = Start-Game good "--join 127.0.0.1:$Port --autoready 2 --autodrive --record `"$work\good.tzrec`""
+  try {
+    Start-Sleep 9
+    foreach ($epoch in 1,2) {
+      $keys = 0x1B,0x75 # Esc, F6
+      if ($AfterLimit -and $epoch -eq 2) {
+        Start-Sleep 70
+        $keys = @(0x75)
+      }
+      $h.Refresh()
+      foreach ($key in $keys) {
+        [TzodTests.Native]::PostMessage($h.MainWindowHandle, 0x0100, [IntPtr]$key, [IntPtr]1) | Out-Null
+        Start-Sleep -Milliseconds 500
+      }
+      Start-Sleep 6
+      Check $t ([bool](Get-Log host | Select-String "sv: map restarted, epoch $epoch, 2 connected")) "epoch $epoch started with both players"
+    }
+    Check $t (-not $h.HasExited -and -not $g.HasExited) 'original host and guest are alive'
+  } finally { Stop-All @($h, $g) }
+  Check-Logs $t @('host', 'good')
+  foreach ($n in 'host','good') {
+    $ids = @(Get-Log $n | ForEach-Object { if ($_ -match 'cl: map restarted, epoch \d+, player (\d+), time 0\.00') { $Matches[1] } })
+    Check $t ($ids.Count -eq 2 -and $ids[0] -eq $ids[1]) "$n kept its player ID and reset the match clock twice"
+    Test-Replay $t "$work\$n.tzrec"
+    Check $t ([bool](Get-Log "$n-replay" | Select-String 'replay: OK .*last frame [1-9]\d{1,} \(epoch 2\)')) "$n replay reached the third match"
+  }
+}
+
 # A player leaves and returns twice (resync); a stranger cannot join the running game.
 function Test-Rejoin {
   $t = 'rejoin'
@@ -267,6 +301,8 @@ foreach ($name in $Tests) {
     'freeze'        { Test-Freeze }
     'host-window'   { Test-HostWindow }
     'rejoin'        { Test-Rejoin }
+    'restart'       { Test-Restart }
+    'restart-finish' { Test-Restart -AfterLimit }
     'golden'        { Test-Golden }
     'record-golden' { Test-RecordGolden }
     default         { Fail $name 'unknown test' }

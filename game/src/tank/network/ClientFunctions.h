@@ -23,6 +23,7 @@ enum ClientFunction
 	CL_POST_RESYNC,        // int -- the snapshot is complete: load it and continue from there
 	CL_POST_BALANCE,       // BalanceList -- the host's gameplay balance; applied between frames
 	CL_POST_EVENT,         // EventStamp -- the next message changes the game: apply it before that frame
+	CL_POST_RESTART,       // MapRestart -- reload the original map without leaving the server
 };
 
 

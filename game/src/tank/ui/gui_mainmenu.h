@@ -32,6 +32,7 @@ protected:
 	void OnInternet();
 	void OnNetworkProfile();
 	void OnDisconnect();
+	void OnRestartMap();
 
 	void OnEditor();
 	void OnNewMap();
@@ -64,6 +65,7 @@ protected:
 	Window    *_panelFrame;
 	Text      *_panelTitle;
 	Button    *_disconnect = nullptr;
+	Button    *_restart = nullptr;
 	bool       _waitUpdate = false; // for the answer of Updater::StartCheck
 	PanelType  _ptype;
 	PanelState _pstate;

@@ -155,6 +155,7 @@ void Level::Clear()
 	_infoUrl.clear();
 	_infoDesc.clear();
 	_infoTheme.clear();
+	_snow.clear();
 	_infoOnInit.clear();
 
 	// reset variables
@@ -251,6 +252,7 @@ void Level::init_newdm(const SafePtr<FS::Stream> &s, unsigned long seed)
 	SetEditorMode(false);
 	Import(s, &seed);
 	if (!IsBattleRoyale() || _infoTheme != "royale") return;
+	BuildSnowMap();
 
 	// Apply the same atlas to live sprites and to terrain remembered in fog.
 	for (const auto &region : battleRegions)
@@ -263,6 +265,7 @@ void Level::init_newdm(const SafePtr<FS::Stream> &s, unsigned long seed)
 			const auto &p = sprite->GetPos();
 			if (p.x < bounds.left || p.x >= bounds.right ||
 				p.y < bounds.top || p.y >= bounds.bottom) continue;
+			if (dynamic_cast<GC_SlidingDoor*>(sprite)) continue;
 			if (dynamic_cast<GC_Wall_Concrete*>(sprite))
 			{
 				sprite->SetTexture(region.concrete);
@@ -329,6 +332,72 @@ FRECT Level::BattleBounds(const BattleRegion &region) const
 	return {left, top, left + _sx/2, top + _sy/2};
 }
 
+void Level::BuildSnowMap()
+{
+	_snow.clear();
+	if (!IsBattleRoyale() || _infoTheme != "royale") return;
+	_snowBounds = BattleBounds(battleRegions[2]);
+	const int w = int((_snowBounds.right - _snowBounds.left) / CELL_SIZE);
+	const int h = int((_snowBounds.bottom - _snowBounds.top) / CELL_SIZE);
+	if (!w || !h) return;
+	_snowStride = w+1;
+	_snow.resize((w+1)*(h+1));
+
+	// Named starts survive both saves and network snapshots. Use their fixed
+	// order to reproduce the terrain without advancing the simulation RNG.
+	unsigned long seed = 2166136261u;
+	for (const auto &region : battleRegions)
+		if (auto *start = dynamic_cast<const GC_Actor*>(FindObject(region.marker)))
+		{
+			seed = (seed ^ unsigned(start->GetPos().x)) * 16777619u;
+			seed = (seed ^ unsigned(start->GetPos().y)) * 16777619u;
+		}
+	std::vector<float> noise((w/4+2)*(h/4+2));
+	const auto saved = _seed;
+	_seed = seed;
+	auto smooth = [](float t) { return t*t*(3-2*t); };
+	auto layer = [&](int scale, float weight)
+	{
+		const int stride = w/scale+2;
+		for (int i=0; i<stride*(h/scale+2); ++i) noise[i] = net_frand(1);
+		for (int y=0; y<=h; ++y)
+			for (int x=0; x<=w; ++x)
+			{
+				const int i = y/scale*stride+x/scale;
+				const float u = smooth(float(x%scale)/scale), v = smooth(float(y%scale)/scale);
+				const float a = noise[i]*(1-u) + noise[i+1]*u;
+				const float b = noise[i+stride]*(1-u) + noise[i+stride+1]*u;
+				_snow[y*_snowStride+x] += weight*(a*(1-v)+b*v);
+			}
+	};
+	layer(11, 0.73f);
+	layer(4, 0.27f);
+	_seed = saved;
+
+	for (int y=0; y<=h; ++y)
+		for (int x=0; x<=w; ++x)
+		{
+			float &depth = _snow[y*_snowStride+x];
+			const int bank = std::min(_snowBounds.left ? x : w-x, _snowBounds.top ? y : h-y);
+			depth = smooth(std::clamp((depth-0.39f)/0.31f, 0.f, 1.f)) *
+				smooth(std::clamp((bank-7)/5.f, 0.f, 1.f));
+		}
+}
+
+float Level::SnowDepth(const vec2d &pos) const
+{
+	if (_snow.empty() || pos.x < _snowBounds.left || pos.x > _snowBounds.right ||
+		pos.y < _snowBounds.top || pos.y > _snowBounds.bottom) return 0;
+	const float x = (pos.x-_snowBounds.left)/CELL_SIZE, y = (pos.y-_snowBounds.top)/CELL_SIZE;
+	const int ix = std::min(int(x), _snowStride-2);
+	const int iy = std::min(int(y), int(_snow.size())/_snowStride-2);
+	const float u = x-ix, v = y-iy;
+	const float *row = &_snow[iy*_snowStride+ix];
+	const float a = row[0]*(1-u)+row[1]*u;
+	const float b = row[_snowStride]*(1-u)+row[_snowStride+1]*u;
+	return a*(1-v)+b*v;
+}
+
 float Level::BattleRingSeconds() const
 {
 	return (BattleFinalMinute - BattleShrinkStart) / BattleLastRing();
@@ -380,7 +449,7 @@ void Level::UpdateAirDrops(const FRECT &area)
 		auto &drop = drops[index];
 		const float landing = DropTimes[index];
 		if (landing >= BattleDuration) break;
-		if (_time < landing - 10) continue;
+		if (_time < landing - AirDrop::WarningSeconds) continue;
 		if (!drop.landing)
 		{
 			// Reserve a clear landing patch still inside the zone after touchdown.
@@ -517,7 +586,7 @@ void Level::AdvanceBattleRoyale()
 
 int Level::MapPlayerLimit() const
 {
-	if( IsBattleRoyale() ) return MAX_PLAYERS;
+	if( IsBattleRoyale() ) return 25;
 	if( HasTeamRounds() ) return BridgeMatch::PlayerCount;
 	if( FindObject("diggers_spawn") ) return DIGGERS_PLAYERS;
 	return INT_MAX;
@@ -529,14 +598,24 @@ void Level::PrepareMapRoster()
 {
 	if (IsBattleRoyale())
 	{
+		// A human may have joined after the host filled the lobby with bots.
+		const int limit = MapPlayerLimit();
 		int count = 0;
+		std::vector<GC_PlayerAI*> bots;
 		FOREACH(GetList(LIST_players), GC_Player, p)
 		{
 			if (p->IsKilled()) continue;
 			p->SetTeam(0);
-			if (++count > MAX_PLAYERS) p->Kill();
+			++count;
+			if (auto *bot = dynamic_cast<GC_PlayerAI*>(p)) bots.push_back(bot);
 		}
-		while (count < MAX_PLAYERS)
+		while (count > limit && !bots.empty())
+		{
+			bots.back()->Kill();
+			bots.pop_back();
+			--count;
+		}
+		while (count < limit)
 		{
 			auto bot = new GC_PlayerAI();
 			bot->SetTeam(0);

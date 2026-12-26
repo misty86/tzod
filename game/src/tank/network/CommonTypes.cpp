@@ -33,6 +33,16 @@ VARIANT_IMPLEMENT_TYPE(BalanceEntry)
 
 VARIANT_IMPLEMENT_TYPE(BalanceList) STD_VECTOR;
 
+VARIANT_IMPLEMENT_TYPE(MapRestart)
+{
+	unsigned short count = (unsigned short)value.slots.size();
+	s & value.epoch & value.seed & value.balance & count;
+	value.slots.resize(count);
+	for( auto &slot : value.slots )
+		s & slot.player & slot.botLevel & slot.absent;
+	return s;
+}
+
 VARIANT_IMPLEMENT_TYPE(SnapshotChunk)
 {
 	unsigned short size = (unsigned short) value.data.size();

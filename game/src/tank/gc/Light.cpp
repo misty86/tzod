@@ -105,7 +105,7 @@ bool GC_Light::DrawWallShadows(const vec2d &origin, float reach)
 		for( ObjectList::iterator wit = (*it)->begin(); wit != (*it)->end(); ++wit )
 		{
 			GC_Wall *wall = static_cast<GC_Wall *>(*wit);
-			if( wall->IsKilled() )
+			if( wall->IsKilled() || wall->CheckFlags(GC_FLAG_RBSTATIC_PHANTOM) )
 				continue;
 			float hl = wall->GetHalfLength();
 			float hw = wall->GetHalfWidth();

@@ -221,6 +221,42 @@ public:
 	virtual bool TakeDamage(float damage, const vec2d &hit, GC_Player *from);
 };
 
+// The two orientations share one three-cell collider and one animation clock.
+class GC_SlidingDoor : public GC_Wall_Concrete
+{
+	DECLARE_SELF_REGISTRATION(GC_SlidingDoor);
+	float _opening = 0;
+	float _hold = 0;
+	float OpeningStep(float dt) const;
+	bool BlockedByCrate() const;
+	PropertySet *NewPropertySet() override { return GC_RigidBodyStatic::NewPropertySet(); }
+public:
+#ifdef NETWORK_DEBUG
+	DWORD checksum() const override
+	{
+		return GC_Wall_Concrete::checksum() ^ DWORD(_opening*65535) ^ (DWORD(_hold*65535) << 16);
+	}
+#endif
+	GC_SlidingDoor(float x, float y);
+	GC_SlidingDoor(FromFile) : GC_Wall_Concrete(FromFile()) {}
+	// Bots may plan paths through a closed automatic door.
+	unsigned char GetPassability() const override { return 0; }
+	void EditorAction() override {}
+	void MapExchange(MapFile &f) override { GC_RigidBodyStatic::MapExchange(f); }
+	void Serialize(SaveFile &f) override;
+	void TimeStepFixed(float dt) override;
+	bool CollideWithRect(const vec2d &halfSize, const vec2d &center, const vec2d &dir,
+		vec2d &where, vec2d &normal, float &depth) override;
+};
+
+class GC_SlidingDoorVertical : public GC_SlidingDoor
+{
+	DECLARE_SELF_REGISTRATION(GC_SlidingDoorVertical);
+public:
+	GC_SlidingDoorVertical(float x, float y) : GC_SlidingDoor(x, y) { SetDirection(vec2d(0, 1)); }
+	GC_SlidingDoorVertical(FromFile) : GC_SlidingDoor(FromFile()) {}
+};
+
 /////////////////////////////////////////////////////////////
 
 class GC_Water : public GC_RigidBodyStatic

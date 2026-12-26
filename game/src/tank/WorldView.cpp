@@ -135,15 +135,54 @@ static void DrawBattleBanks(const Level &level, const FRECT &bounds)
 	}
 }
 
+static void DrawSnowDrifts(const Level &level, const FRECT &bounds)
+{
+	const auto area = level.BattleBounds(Level::battleRegions[2]);
+	const int x0 = std::max(int(area.left/CELL_SIZE), int(bounds.left/CELL_SIZE));
+	const int y0 = std::max(int(area.top/CELL_SIZE), int(bounds.top/CELL_SIZE));
+	const int x1 = std::min(int(area.right/CELL_SIZE), int(bounds.right/CELL_SIZE)+1);
+	const int y1 = std::min(int(area.bottom/CELL_SIZE), int(bounds.bottom/CELL_SIZE)+1);
+	if (x0 >= x1 || y0 >= y1) return;
+	const auto &snow = g_texman->Get(g_texman->FindSprite("winter_drifts"));
+	auto vertex = [&](int x, int y)
+	{
+		const vec2d p(float(x*CELL_SIZE), float(y*CELL_SIZE));
+		const DWORD a = DWORD(255 * level.SnowDepth(p) + 0.5f);
+		// Cooler shadows distinguish deep patches even where the texture is white.
+		const DWORD color = (a<<24) | ((a*246/255)<<16) | ((a*226/255)<<8) | (a*207/255);
+		return MyVertex{p.x, p.y, 0, color, p.x/snow.pxFrameWidth, p.y/snow.pxFrameHeight};
+	};
+	for (int y=y0; y<y1; ++y)
+	{
+		auto top = vertex(x0,y), bottom = vertex(x0,y+1);
+		for (int x=x0; x<x1; ++x)
+		{
+			auto *q = g_render->DrawQuad(snow.dev_texture);
+			q[0] = top;
+			q[3] = bottom;
+			q[1] = top = vertex(x+1,y);
+			q[2] = bottom = vertex(x+1,y+1);
+		}
+	}
+}
+
 void WorldView::DrawBackground(const Level &level, size_t tex, const FRECT &bounds, bool unlit) const
 {
 	if (tex == _texBack && level.IsBattleRoyale() && level._infoTheme == "royale")
 	{
 		// The unlit terrain pass composites front to back.
-		if (unlit) DrawBattleBanks(level, bounds);
+		if (unlit)
+		{
+			DrawBattleBanks(level, bounds);
+			DrawSnowDrifts(level, bounds);
+		}
 		for (const auto &region : Level::battleRegions)
 			DrawGroundRect(g_texman->FindSprite(region.ground), level.BattleBounds(region));
-		if (!unlit) DrawBattleBanks(level, bounds);
+		if (!unlit)
+		{
+			DrawSnowDrifts(level, bounds);
+			DrawBattleBanks(level, bounds);
+		}
 		return;
 	}
 	DrawGroundRect(tex, {0, 0, level._sx, level._sy});
@@ -219,6 +258,7 @@ void WorldView::Render(const Level &level) const
 static bool IsTerrain(ObjectType type)
 {
 	return type == GC_Water::GetTypeStatic() || type == GC_Wall::GetTypeStatic() ||
+		type == GC_SlidingDoor::GetTypeStatic() || type == GC_SlidingDoorVertical::GetTypeStatic() ||
 		type == GC_Wall_Concrete::GetTypeStatic() || type == GC_Wood::GetTypeStatic() ||
 		type == GC_Decoration::GetTypeStatic();
 }
@@ -280,10 +320,10 @@ static bool MarkOccludedArea(const Level &level, const FRECT &bounds, const vec2
 	const float length = radius + (center - eye).len() + CELL_SIZE;
 	// The viewport can rotate around its centre. Include walls between the eye
 	// and every point that viewport could show.
-	const float left = std::min(eye.x, bounds.left) - CELL_SIZE;
-	const float right = std::max(eye.x, bounds.right) + CELL_SIZE;
-	const float top = std::min(eye.y, bounds.top) - CELL_SIZE;
-	const float bottom = std::max(eye.y, bounds.bottom) + CELL_SIZE;
+	const float left = std::min(eye.x, bounds.left) - 2*CELL_SIZE;
+	const float right = std::max(eye.x, bounds.right) + 2*CELL_SIZE;
+	const float top = std::min(eye.y, bounds.top) - 2*CELL_SIZE;
+	const float bottom = std::max(eye.y, bounds.bottom) + 2*CELL_SIZE;
 	const int xmin = __max(0, int(left / LOCATION_SIZE));
 	const int ymin = __max(0, int(top / LOCATION_SIZE));
 	const int xmax = __min(level._locationsX - 1, int(right / LOCATION_SIZE));

@@ -27,7 +27,7 @@ def read_match(path):
             rec[1] += float(row["damage"])
             rec[2] += int(row["kills"])
             rec[3] += int(row["dry"])
-    if {bot for _, bot in seen} != set(range(32)):
+    if {bot for _, bot in seen} != set(range(25)):
         raise ValueError(f"Incomplete match in {path}")
     return totals
 

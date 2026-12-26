@@ -77,6 +77,10 @@ class Level
 	std::set<IEditorModeListener*> _editorModeListeners;
 	bool    _modeEditor;
 	unsigned int _explorationRevision = 0;
+	FRECT _snowBounds{};
+	int _snowStride = 0;
+	std::vector<float> _snow;
+	void BuildSnowMap();
 
 public:
 
@@ -192,7 +196,6 @@ public:
 	bool IsBattleRoyale() const;
 	float WeaponRangeScale() const { return IsBattleRoyale() ? 1.5f : 1.0f; }
 	float WeaponRange(float baseCells) const { return baseCells * WeaponRangeScale() * CELL_SIZE; }
-	static constexpr float BattleTruceSeconds = 30;
 	static constexpr float BattleShrinkStart = 120;
 	static constexpr float BattleDuration = 420;
 	static constexpr float DropTimes[] = {120, 240, 300};
@@ -202,7 +205,6 @@ public:
 	bool BattleFlagActive() const { return _time >= BattleFinalMinute && IsBattleRoyale(); }
 	vec2d BattleFlagCenter() const;
 	GC_Player *BattleFlagOwner() const;
-	bool BattleTruce() const { return _time < BattleTruceSeconds && IsBattleRoyale(); }
 	struct BattleRegion
 	{
 		const char *marker;
@@ -214,6 +216,7 @@ public:
 	};
 	static const BattleRegion battleRegions[4];
 	FRECT BattleBounds(const BattleRegion &region) const;
+	float SnowDepth(const vec2d &pos) const;
 	float BattleRingSeconds() const;
 	int BattleLastRing() const { return (int(_sx / CELL_SIZE) - BattleFinalSide + 1) / 2; }
 	int BattleInsetAt(float seconds) const;
@@ -222,10 +225,17 @@ public:
 	FRECT BattleArea() const { return BattleArea(BattleInset()); }
 	struct AirDrop
 	{
+		static constexpr int WarningSeconds = 10;
 		vec2d pos = vec2d(0,0);
 		float landing = 0;
 		bool open = false;
 		bool Active() const { return landing > 0 && !open; }
+		// Keep zero visible for the first second on the ground, even on instant pickup.
+		int Countdown(float now) const
+		{
+			if (landing <= 0 || now < landing - WarningSeconds || now >= landing + 1) return -1;
+			return int(ceilf(landing - now));
+		}
 	};
 	AirDrop drops[4]; // Keep the four serialized slots, including the unused one.
 	bool IsDropMarked(size_t index, unsigned checked) const

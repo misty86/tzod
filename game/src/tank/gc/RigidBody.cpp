@@ -3,6 +3,7 @@
 #include "stdafx.h"
 
 #include "RigidBody.h"
+#include "Macros.h"
 
 #include "level.h"
 #include "functions.h"
@@ -15,6 +16,8 @@
 #include "Sound.h"
 #include "Particles.h"
 #include "Effects.h"
+#include "Vehicle.h"
+#include "crate.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -1113,6 +1116,109 @@ const char* GC_Wall_Concrete::GetCornerTexture(int i)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+
+IMPLEMENT_SELF_REGISTRATION(GC_SlidingDoor)
+{
+	ED_ACTOR("sliding_door", "obj_sliding_door", 1, 3*CELL_SIZE, CELL_SIZE, CELL_SIZE, CELL_SIZE/2);
+	return true;
+}
+
+IMPLEMENT_SELF_REGISTRATION(GC_SlidingDoorVertical)
+{
+	ED_ACTOR("sliding_door_v", "obj_sliding_door_v", 1, CELL_SIZE, 3*CELL_SIZE, CELL_SIZE, CELL_SIZE/2);
+	return true;
+}
+
+GC_SlidingDoor::GC_SlidingDoor(float x, float y)
+	: GC_Wall_Concrete(x, y)
+{
+	// The concrete constructor inserted a single solid tile in the navigation grid.
+	g_level->_field.ProcessObject(this, false);
+	SetTexture("sliding_door");
+	SetSize(CELL_SIZE, 3*CELL_SIZE);
+	SetEvents(GC_FLAG_OBJECT_EVENTS_TS_FIXED);
+}
+
+void GC_SlidingDoor::Serialize(SaveFile &f)
+{
+	GC_Wall_Concrete::Serialize(f);
+	f.Serialize(_opening);
+	f.Serialize(_hold);
+}
+
+float GC_SlidingDoor::OpeningStep(float dt) const
+{
+	const vec2d axis = GetDirection();
+	float step = 0;
+	FOREACH(g_level->GetList(LIST_vehicles), GC_Vehicle, tank)
+	{
+		if (tank->IsKilled()) continue;
+		const vec2d delta = tank->GetPos() - GetPos();
+		if (delta.sqr() > 16*CELL_SIZE*CELL_SIZE) continue;
+		// Project the hull onto the doorway axes. Measure from its leading
+		// edge, so approaching either leaf sideways works too.
+		const float c = fabsf(Vec2dDot(tank->GetDirection(), axis));
+		const float s = fabsf(Vec2dCross(tank->GetDirection(), axis));
+		const float len = tank->GetHalfLength(), w = tank->GetHalfWidth();
+		if (fabsf(Vec2dDot(delta, axis)) > GetHalfLength() + c*len + s*w) continue;
+		const float side = Vec2dCross(delta, axis);
+		const float gap = fabsf(side) - GetHalfWidth() - s*len - c*w;
+		if (gap > 0.75f * (2*len)) continue;
+
+		// Keep the normal animation for slow traffic. For a fast approach,
+		// finish by the tick the leading edge will reach the doorway.
+		step = std::max(step, dt / 0.15f);
+		const float travel = Vec2dCross(tank->_lv, axis) * (side < 0 ? dt : -dt);
+		if (travel > 0)
+		{
+			const float ticks = std::max(1.f, ceilf((gap - 1.f) / travel));
+			step = std::max(step, (1.f - _opening) / ticks);
+		}
+		if (_opening == 1 || step >= 1.f - _opening) break;
+	}
+	return step;
+}
+
+bool GC_SlidingDoor::BlockedByCrate() const
+{
+	PtrList<ObjectList> nearby;
+	g_level->grid_rigid_s.OverlapPoint(nearby, GetPos()/LOCATION_SIZE);
+	for (auto it = nearby.begin(); it != nearby.end(); ++it)
+	{
+		FOREACH(**it, GC_RigidBodyStatic, body)
+		{
+			auto *crate = dynamic_cast<GC_Crate*>(body);
+			if (!crate || crate->IsKilled()) continue;
+			vec2d point, normal;
+			float depth;
+			if (crate->CollideWithRect(vec2d(GetHalfLength(), GetHalfWidth()),
+				GetPos(), GetDirection(), point, normal, depth)) return true;
+		}
+	}
+	return false;
+}
+
+void GC_SlidingDoor::TimeStepFixed(float dt)
+{
+	const float openingStep = OpeningStep(dt);
+	if (openingStep > 0) _hold = 0.4f;
+	else _hold = std::max(0.f, _hold - dt);
+	if (_hold == 0 && _opening == 0) return;
+	if (_hold == 0 && _opening == 1 && BlockedByCrate()) return;
+
+	// Only the fully retracted (green) frame permits sight, fire and movement.
+	const float step = std::max(openingStep, dt / 0.15f);
+	_opening = _hold > 0 ? std::min(1.f, _opening + step) : std::max(0.f, _opening - step);
+	SetFrame(int(_opening * (GetFrameCount() - 1)));
+	SetFlags(GC_FLAG_RBSTATIC_PHANTOM, _opening == 1);
+}
+
+bool GC_SlidingDoor::CollideWithRect(const vec2d &halfSize, const vec2d &center, const vec2d &dir,
+	vec2d &where, vec2d &normal, float &depth)
+{
+	return !CheckFlags(GC_FLAG_RBSTATIC_PHANTOM) &&
+		GC_Wall_Concrete::CollideWithRect(halfSize, center, dir, where, normal, depth);
+}
 
 IMPLEMENT_SELF_REGISTRATION(GC_Water)
 {

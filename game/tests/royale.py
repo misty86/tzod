@@ -44,7 +44,7 @@ def run(exe, dest, seeds, workers, sounds, width=640, height=480):
                 with result.open() as f:
                     rows = list(csv.DictReader(f))
                 if ({int(r["seed"]) for r in rows} != {seed} or
-                        {int(r["bot"]) for r in rows} != set(range(32))):
+                        {int(r["bot"]) for r in rows} != set(range(25))):
                     raise ValueError("Incomplete match")
             except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
                 failed.append(seed)

@@ -235,26 +235,18 @@ static int luaT_reset(lua_State *L)
 
 	g_level->Clear();
 	DestroyNetworkGame();
+	script_clear_commands(L);
+	static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->Clear();
+	return 0;
+}
 
-
-	//
-	// clear the queue
-	//
-
+void script_clear_commands(lua_State *L)
+{
 	lua_getglobal(L, "pushcmd");
 	assert(LUA_TFUNCTION == lua_type(L, -1));
 	lua_newtable(L);
 	lua_setupvalue(L, -2, 1); // pops result of lua_newtable
 	lua_pop(L, 1);  // pop result of lua_getglobal
-
-
-	//
-	// clear message area
-	//
-
-	static_cast<UI::Desktop*>(g_gui->GetDesktop())->GetMsgArea()->Clear();
-
-	return 0;
 }
 
 // start/stop the timer
